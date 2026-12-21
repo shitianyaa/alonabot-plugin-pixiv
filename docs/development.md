@@ -33,3 +33,9 @@ alonabot build
 单元测试、代理测试和 OneBot WebSocket 模拟使用本地数据。依赖内嵌 Core 的 `plugintest` 用例在非 Windows 上默认启用。Windows 需在 Core 能正常初始化 SQLite 时使用 `go test -tags alonabot_integration ./...`。
 
 Pixiv 客户端遵循 [PixivPy 的移动端认证流程](https://github.com/upbit/pixivpy/blob/master/pixivpy3/api.py)。上游接口变化可能影响认证及结果。
+
+## 发布新版本
+
+推送到 `main` 或向它提 PR 时只运行 CI。准备发版时，先更新 `plugin.yaml` 的版本号（如 `0.1.0`），在 [更新日志](../CHANGELOG.md) 顶部写好对应的 `## v0.1.0` 和中文说明，提交并推送。
+
+确认要正式发布后，再为该提交创建并推送同名标签（如 `v0.1.0`）。工作流会重新运行 CI，核对版本和日志，打包 Windows amd64、Linux 和 macOS 的 amd64 与 arm64 版本。全部上传成功后，GitHub 会将该版本标为最新正式版。
