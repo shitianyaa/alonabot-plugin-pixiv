@@ -1,0 +1,138 @@
+{
+  "preferred_image_source": {
+    "type": "string",
+    "description": "Preferred source",
+    "default": "Lolicon",
+    "options": [
+      "Lolicon",
+      "Pixiv"
+    ]
+  },
+  "pixiv_refresh_token": {
+    "type": "string",
+    "description": "Pixiv refresh token",
+    "secret": true
+  },
+  "lolicon_exclude_ai": {
+    "type": "bool",
+    "description": "Exclude AI works on Lolicon",
+    "default": true
+  },
+  "network_proxy_url": {
+    "type": "string",
+    "description": "Outbound proxy URL",
+    "secret": true
+  },
+  "network_proxy_mode": {
+    "type": "string",
+    "description": "Outbound proxy mode",
+    "default": "全部走代理",
+    "options": [
+      "全部走代理",
+      "Lolicon API 不走代理"
+    ]
+  },
+  "lolicon_image_proxy_origins": {
+    "type": "list",
+    "description": "Lolicon image mirrors",
+    "default": []
+  },
+  "request_timeout": {
+    "type": "int",
+    "description": "Request timeout (seconds)",
+    "default": 30,
+    "slider": {
+      "min": 5,
+      "max": 120,
+      "step": 1
+    }
+  },
+  "image_quality": {
+    "type": "string",
+    "description": "Image quality",
+    "default": "original",
+    "options": [
+      "original",
+      "large",
+      "medium"
+    ]
+  },
+  "max_image_mb": {
+    "type": "int",
+    "description": "Image size limit (MiB)",
+    "default": 10,
+    "slider": {
+      "min": 0,
+      "max": 25,
+      "step": 1
+    }
+  },
+  "rate_limit_seconds": {
+    "type": "int",
+    "description": "Cooldown (seconds)",
+    "default": 3,
+    "slider": {
+      "min": 0,
+      "max": 60,
+      "step": 1
+    }
+  },
+  "global_safety_terms": {
+    "type": "list",
+    "description": "Blocked terms",
+    "default": []
+  },
+  "keyword_match_mode": {
+    "type": "string",
+    "description": "Match mode",
+    "default": "宽松",
+    "options": [
+      "宽松",
+      "严格"
+    ]
+  },
+  "global_blacklisted_illust_ids": {
+    "type": "list",
+    "description": "Blocked artwork IDs",
+    "default": []
+  },
+  "allow_r18": {
+    "type": "bool",
+    "description": "Allow mature content",
+    "default": false,
+    "profile": true
+  },
+  "custom_terms": {
+    "type": "list",
+    "description": "Extra blocked terms",
+    "default": [],
+    "profile": true
+  },
+  "max_count": {
+    "type": "int",
+    "description": "Images per request",
+    "default": 5,
+    "slider": {
+      "min": 1,
+      "max": 20,
+      "step": 1
+    },
+    "profile": true
+  },
+  "forward_threshold": {
+    "type": "int",
+    "description": "Forward above this count",
+    "default": 1,
+    "slider": {
+      "min": 0,
+      "max": 20,
+      "step": 1
+    },
+    "profile": true
+  },
+  "show_artwork_info": {
+    "type": "bool",
+    "description": "Show artwork info",
+    "default": true
+  }
+}
