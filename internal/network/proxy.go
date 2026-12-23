@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+// ProxyURL 校验出站代理地址，raw 为空时返回 nil，表示直连。
+// 支持 http、socks5 和 socks5h，必须包含端口。
 func ProxyURL(raw string) (*url.URL, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {

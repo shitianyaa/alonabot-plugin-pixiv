@@ -13,8 +13,9 @@ import (
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/provider"
 )
 
-// The mobile OAuth protocol parameters match PixivPy. Only the user's
-// refresh token is supplied by configuration. Never log the form or headers.
+// token 返回访问令牌，没有可用令牌时用刷新令牌换取。rejected 是刚被接口拒绝的令牌，不会再次返回。
+//
+// 移动端认证参数与 PixivPy 一致，只有刷新令牌来自用户配置。不要把表单或请求头写入日志。
 func (c *Client) token(ctx context.Context, rejected string) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -57,6 +58,7 @@ func (c *Client) token(ctx context.Context, rejected string) (string, error) {
 	if v.Access == "" || v.Seconds <= 0 {
 		return "", provider.ErrAuth
 	}
+	// 提前更新，避免请求途中过期。
 	c.access = v.Access
 	c.expiry = time.Now().Add(time.Duration(v.Seconds-min(600, v.Seconds/5)) * time.Second)
 	return c.access, nil

@@ -3,12 +3,14 @@ module github.com/shitianyaa/alonabot-plugin-pixiv
 go 1.27.1
 
 require (
-	github.com/AlonaBot/AlonaBot v0.6.1
-	github.com/AlonaBot/alonabot-adapter-onebot11 v0.5.1
+	github.com/AlonaBot/AlonaBot v0.6.2-0.20261223000639-8baa643ae37b
+	github.com/AlonaBot/alonabot-adapter-onebot11 v0.5.2-0.20261223005200-6004dc4559e0
+	github.com/shitianyaa/alonabot-plugin-wallet v0.0.0
 	golang.org/x/text v0.42.0
 )
 
 require (
+	github.com/Masterminds/semver/v3 v3.5.0 // indirect
 	github.com/coder/websocket v1.8.15 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
@@ -29,3 +31,5 @@ require (
 	modernc.org/memory v1.12.1 // indirect
 	modernc.org/sqlite v1.61.0 // indirect
 )
+
+replace github.com/shitianyaa/alonabot-plugin-wallet => github.com/FlanChanXwO/alonabot-plugin-wallet v0.0.0-20261223021514-3cd21a88a597

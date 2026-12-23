@@ -30,7 +30,7 @@ func TestNetworkRouting(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, c := range []*http.Client{s.Lolicon.(lolicon.Client).HTTP, s.Pixiv.(*pixiv.Client).HTTP, s.Downloader.HTTP} {
+		for _, c := range []*http.Client{s.Sources[0].(lolicon.Client).HTTP, s.Sources[1].(*pixiv.Client).HTTP, s.Downloader.HTTP} {
 			resp, err := c.Get(origin.URL)
 			if err != nil {
 				t.Fatal(err)

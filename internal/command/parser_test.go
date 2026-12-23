@@ -1,10 +1,18 @@
 package command
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/model"
 )
+
+func parse(name, raw string) (model.Query, error) {
+	i := slices.IndexFunc(imageCommands, func(cmd imageCommand) bool { return cmd.name == name })
+	return imageCommands[i].query(raw)
+}
 
 func TestParse(t *testing.T) {
 	for _, tc := range []struct {

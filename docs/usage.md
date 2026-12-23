@@ -12,16 +12,22 @@
 
 `/pd` 和 `/pr` 只用 Pixiv。`/p` 在首选源不可用、查询失败或结果为空且没有续页时尝试另一可用来源。Lolicon 最多支持三个并列条件，超过时保留全部条件并只查 Pixiv。
 
-收到候选后只在同源补取。搜索或推荐会打乱候选，Pixiv 关键词搜索有约三分之一的机会优先使用下一页。一次请求最多处理三批、尝试下载 20 个不同作品，单批内和补取时按 PID 去重。不同请求之间允许重复。
+收到候选后只在同源补取。搜索或推荐会打乱候选，Pixiv 关键词搜索有约三分之一的机会优先使用下一页。一次请求最多处理三批、尝试下载 20 个不同作品，单批内和补取时按 PID 去重。
+
+同一会话十分钟内不会重复发送同一作品页，`/p`、`/pr` 和 Agent 取图共用这份记录，不同会话互不影响。因此短时间内再次使用 `/pr` 会顺着榜单往后取。用 `/pd` 或作品 ID 指定作品时不受限制。记录只存在内存中，插件重启后重新开始。
 
 ## 配置
 
-四项可在 [Profile](https://alonabot.github.io/docs/advanced/profiles) 中按会话或账号覆盖。修改前请确认配置分配范围，未单独指定的会话会沿用账号或默认配置。
+下列各项可在 [Profile](https://alonabot.github.io/docs/advanced/profiles) 中按会话或账号覆盖。修改前请确认配置分配范围，未单独指定的会话会沿用账号或默认配置。
 
 | 字段 | 默认值 | 用途 |
 | --- | --- | --- |
 | `allow_r18` | 关闭 | 默认只允许全年龄，开启时混合普通和成人分级。未知分级和 R18G 均跳过 |
 | `custom_terms` | 空列表 | 附加屏蔽词，不能移除全局规则 |
+| `custom_blacklisted_illust_ids` | 空列表 | 附加屏蔽的作品 ID，不能移除全局规则 |
+| `exclude_ai` | 开启 | 排除上游标记为 AI 生成的作品 |
+| `filter_manga` | 开启 | 排除漫画。只有 Pixiv 提供此标记，对 Lolicon 无效 |
+| `image_quality` | original | 可选 large、medium。所选档位不可用时不自动降级 |
 | `max_count` | 5 | 单次上限 1–20，超过时缩减并提示 |
 | `forward_threshold` | 1 | 可发张数严格大于阈值才合并。0 连单张也合并，20 始终直发 |
 
@@ -31,13 +37,12 @@
 | --- | --- | --- |
 | `preferred_image_source` | Lolicon | 也可选 Pixiv |
 | `pixiv_refresh_token` | 未设置 | Pixiv 刷新令牌。认证失败时先检查令牌和出站代理 |
-| `lolicon_exclude_ai` | 开启 | 仅给 Lolicon 传递排除 AI 作品的参数 |
 | `network_proxy_url` | 未设置 | HTTP、SOCKS5 或 SOCKS5H 代理，须含主机与端口 |
 | `network_proxy_mode` | 全部走代理 | 可选「Lolicon API 不走代理」，仅元数据直连 |
 | `lolicon_image_proxy_origins` | 空列表 | 最多五个 HTTP(S) 图片反代源地址，按顺序尝试 |
 | `request_timeout` | 30 | 单次查询或单图下载的超时秒数，5–120。反代重试共享单图时限 |
-| `image_quality` | original | 可选 large、medium。所选档位不可用时不自动降级 |
 | `max_image_mb` | 10 | 单图软上限，单位 MiB，范围 0–25。0 关闭软上限，仍受 128 MiB 下载保护和 Core 配额限制 |
+| `image_price` | 20 | 每张图片的价格，0 免费。仅在安装了钱包插件时生效 |
 | `rate_limit_seconds` | 3 | 同一平台用户的指令冷却秒数，0–60，0 关闭 |
 | `global_safety_terms` | 空列表 | 每项一个屏蔽词，规范化后最多 64 字符 |
 | `keyword_match_mode` | 宽松 | 完整匹配关键词、标签及译名。严格模式额外检查查询和标题子串 |
@@ -45,6 +50,20 @@
 | `show_artwork_info` | 开启 | 显示标题、PID 和适用的页码 |
 
 过滤依赖上游分级与标签，不分析图片内容。管理员应根据群聊要求设置规则。
+
+### 收费
+
+安装并启用[钱包插件](https://github.com/shitianyaa/alonabot-plugin-wallet)后自动生效，指令和 Agent 工具的规则相同。
+
+- 发图前按请求张数检查余额，不够时不发图。发送后只按平台确认送达的张数扣款，状态不明的不收费。
+- 合并转发是一条消息，要么全部计费，要么全部不计费。
+- 同一用户的多次取图依次处理，不会同时花掉同一笔余额。
+- 发图后扣款失败时不补扣，原因写入日志。
+- 钱包已启用但暂时无法访问时拒绝取图。Agent 主动发起、没有触发用户的取图不收费。
+
+### Agent 工具
+
+工具名为 `get_pixiv_image`，支持关键词、作品 ID 和榜单，图片直接发到当前会话。不想让 Agent 取图时，可在 AlonaBot 的工具设置中禁用它。
 
 ### 代理和图片传输
 

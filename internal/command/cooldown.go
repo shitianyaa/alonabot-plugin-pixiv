@@ -5,11 +5,13 @@ import (
 	"time"
 )
 
+// cooldown 限制每个用户使用指令的频率，零值可用。
 type cooldown struct {
 	mu    sync.Mutex
-	until map[string]time.Time
+	until map[string]time.Time // 用户可以再次使用的时间。
 }
 
+// admit 报告用户现在能否使用指令，允许时开始新的冷却。delay 为 0 时不限制。
 func (b *cooldown) admit(user string, delay time.Duration) bool {
 	if delay <= 0 {
 		return true

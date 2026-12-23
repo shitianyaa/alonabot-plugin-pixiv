@@ -1,0 +1,22 @@
+# 每行是“包: 允许引用的内部包”，没有列出的包不受限制。
+
+# 公开接口和基础包
+artwork:
+internal/model:
+internal/network:
+internal/billing:
+internal/provider: internal/model
+internal/filter: internal/model
+
+# 图源只处理上游协议，图源之间互不引用
+internal/provider/lolicon: internal/model internal/network internal/provider
+internal/provider/pixiv: internal/model internal/network internal/provider
+
+# 取图流程不认识具体图源
+internal/download: internal/model internal/provider
+internal/service: internal/download internal/filter internal/model internal/provider
+internal/delivery: internal/download internal/model
+
+# 入口通过 gallery 取图，入口之间互不引用
+internal/command: internal/gallery internal/model
+internal/agent: internal/gallery internal/model

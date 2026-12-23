@@ -9,7 +9,8 @@ import (
 
 var errResponse = errors.New("无效的 HTTP 响应")
 
-// Decode only bounded JSON, without exposing upstream errors or credentials.
+// JSON 把成功的响应解析到 dst 并关闭响应。响应最大 8 MiB。
+// 错误不包含上游内容，避免泄露凭据。
 func JSON(resp *http.Response, dst any) error {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

@@ -2,9 +2,13 @@ package service_test
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/download"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/model"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/provider"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/testutil"
@@ -15,7 +19,7 @@ func TestSourceCommitAndCleanup(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			s := testutil.Fake(t, 0)
 			first, backup := 0, 0
-			s.Lolicon = testutil.SourceFunc(func(q model.Query, _ string) (model.Batch, error) {
+			random := testutil.Random(func(q model.Query, _ string) (model.Batch, error) {
 				first++
 				if q.Tag != "初音 白裙" {
 					t.Error(q.Tag)
@@ -37,8 +41,9 @@ func TestSourceCommitAndCleanup(t *testing.T) {
 				}
 				return b, nil
 			})
-			s.Pixiv = testutil.SourceFunc(func(q model.Query, _ string) (model.Batch, error) { backup++; return testutil.Works(2), nil })
-			q := model.Query{Command: "p", Tag: "初音 白裙", Count: 2, Page: 1}
+			paged := testutil.Paged(func(model.Query, string) (model.Batch, error) { backup++; return testutil.Works(2), nil })
+			s.Sources = []provider.Provider{random, paged}
+			q := model.Query{Mode: model.Search, Tag: "初音 白裙", Count: 2, Page: 1}
 			pics, err := s.Collect(t.Context(), q, testutil.Defaults())
 			want := 2
 			switch mode {
@@ -73,7 +78,7 @@ func TestSourceCommitAndCleanup(t *testing.T) {
 func TestRankingPaginationAndCancellation(t *testing.T) {
 	s := testutil.Fake(t, 0)
 	calls := 0
-	s.Pixiv = testutil.SourceFunc(func(q model.Query, next string) (model.Batch, error) {
+	s.Sources = append(s.Sources, testutil.Paged(func(q model.Query, next string) (model.Batch, error) {
 		calls++
 		b := testutil.Works(4)
 		b.Next = "offset=2"
@@ -84,8 +89,8 @@ func TestRankingPaginationAndCancellation(t *testing.T) {
 			b.Works = b.Works[1:]
 		}
 		return b, nil
-	})
-	q := model.Query{Command: "pr", Rank: "week", Count: 5, Page: 1}
+	}))
+	q := model.Query{Mode: model.Ranking, Rank: "week", Count: 5, Page: 1}
 	pics, err := s.Collect(t.Context(), q, testutil.Defaults())
 	for _, p := range pics {
 		defer p.Remove()
@@ -101,18 +106,17 @@ func TestRankingPaginationAndCancellation(t *testing.T) {
 }
 
 func TestStopsAfterEnoughResults(t *testing.T) {
-	for _, cmd := range []string{"p", "pr", "pd"} {
-		t.Run(cmd, func(t *testing.T) {
+	for _, mode := range []model.Mode{model.Search, model.Ranking, model.Artwork} {
+		t.Run(string(mode), func(t *testing.T) {
 			s := testutil.Fake(t, 0)
 			calls := 0
-			src := testutil.SourceFunc(func(q model.Query, cursor string) (model.Batch, error) {
+			s.Sources = []provider.Provider{testutil.Paged(func(model.Query, string) (model.Batch, error) {
 				calls++
 				b := testutil.Works(1)
 				b.Next = "offset=30"
 				return b, nil
-			})
-			s.Lolicon, s.Pixiv = src, src
-			pics, err := s.Collect(t.Context(), model.Query{Command: cmd, Count: 1, Page: 1}, testutil.Defaults())
+			})}
+			pics, err := s.Collect(t.Context(), model.Query{Mode: mode, Count: 1, Page: 1}, testutil.Defaults())
 			for _, pic := range pics {
 				defer pic.Remove()
 			}
@@ -123,28 +127,71 @@ func TestStopsAfterEnoughResults(t *testing.T) {
 	}
 }
 
-func TestEmptyCursorPageCommitsToPixiv(t *testing.T) {
+func TestEmptyPageWithCursorCommitsToSource(t *testing.T) {
 	s := testutil.Fake(t, 0)
 	cfg := testutil.Defaults()
-	cfg.PixivFirst = true
-	s.Lolicon = testutil.SourceFunc(func(model.Query, string) (model.Batch, error) {
-		t.Fatal("unexpected fallback")
-		return model.Batch{}, nil
-	})
-	s.Pixiv = testutil.SourceFunc(func(q model.Query, cursor string) (model.Batch, error) {
-		if cursor == "" {
-			return model.Batch{Next: "offset=30"}, nil
-		}
-		if cursor != "offset=30" {
-			t.Fatal(cursor)
-		}
-		return testutil.Works(1), nil
-	})
-	pics, err := s.Collect(t.Context(), model.Query{Command: "p", Count: 1, Page: 1}, cfg)
+	cfg.Preferred = "paged"
+	s.Sources = []provider.Provider{
+		testutil.Random(func(model.Query, string) (model.Batch, error) {
+			t.Fatal("unexpected fallback")
+			return model.Batch{}, nil
+		}),
+		testutil.Paged(func(q model.Query, cursor string) (model.Batch, error) {
+			if cursor == "" {
+				return model.Batch{Next: "offset=30"}, nil
+			}
+			if cursor != "offset=30" {
+				t.Fatal(cursor)
+			}
+			return testutil.Works(1), nil
+		}),
+	}
+	pics, err := s.Collect(t.Context(), model.Query{Mode: model.Search, Count: 1, Page: 1}, cfg)
 	for _, pic := range pics {
 		defer pic.Remove()
 	}
 	if err != nil || len(pics) != 1 {
 		t.Fatal(err, len(pics))
 	}
+}
+
+// 同一会话十分钟内不重复，指定作品除外。下载失败和已放弃的作品可以再次选中。
+func TestRecentWorks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := testutil.Fake(t, 2)
+		s.Sources = append(s.Sources, testutil.Paged(func(model.Query, string) (model.Batch, error) { return testutil.Works(2), nil }))
+		collect := func(session string, mode model.Mode, count int) string {
+			cfg := testutil.Defaults()
+			cfg.Session = session
+			pics, _ := s.Collect(t.Context(), model.Query{Mode: mode, Count: count, Page: 1}, cfg)
+			var ids string
+			for _, pic := range pics {
+				pic.Remove()
+				ids += pic.Work.PID
+			}
+			return ids
+		}
+		expect := func(got, want string) {
+			t.Helper()
+			if got != want {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+		}
+		working := s.Downloader
+		s.Downloader = download.Downloader{HTTP: &http.Client{Transport: testutil.Transport(func(*http.Request) *http.Response {
+			return testutil.Response(404, "")
+		})}}
+		expect(collect("a", model.Search, 1), "")
+		s.Downloader = working
+
+		expect(collect("a", model.Search, 1), "1")
+		expect(collect("a", model.Ranking, 2), "2")
+		expect(collect("a", model.Search, 1), "")
+		expect(collect("a", model.Artwork, 1), "1")
+		expect(collect("b", model.Search, 1), "1")
+		s.Release("a", testutil.Works(2).Works[1])
+		expect(collect("a", model.Search, 2), "2")
+		time.Sleep(10 * time.Minute)
+		expect(collect("a", model.Search, 2), "12")
+	})
 }
