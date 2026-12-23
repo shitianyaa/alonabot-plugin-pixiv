@@ -22,7 +22,7 @@ type Conversation interface {
 	context.Context
 	Session() string
 	Send(message.Content, ...send.Options) (*message.SendResult, error)
-	GetMessageFormats(string) (*message.OutboundDescription, error)
+	MessageFormats(string) (*message.OutboundDescription, error)
 }
 
 // upload 把临时文件交给 Core 的媒体库，返回可以发送的图片。
@@ -53,7 +53,7 @@ type Options struct {
 func Send(c Conversation, pics []download.Picture, requested int, opts Options) ([]model.Work, error) {
 	// 1. 确认会话支持的消息格式。
 	forward := true
-	if desc, err := c.GetMessageFormats(c.Session()); err == nil && desc != nil {
+	if desc, err := c.MessageFormats(c.Session()); err == nil && desc != nil {
 		for _, f := range desc.Formats {
 			if f.Status != message.SupportUnsupported {
 				continue

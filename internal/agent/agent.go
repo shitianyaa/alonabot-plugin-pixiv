@@ -6,6 +6,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/caller"
 	"github.com/AlonaBot/AlonaBot/sdk/tool"
 
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/gallery"
@@ -42,7 +43,7 @@ type Output struct {
 
 // Register 登记取图工具。
 func Register(p *sdk.Plugin, g *gallery.Gallery) {
-	p.Tool("get_pixiv_image").Description(description).Effect(tool.Write).Access(tool.AccessPublic).
+	p.Tool("get_pixiv_image").Description(description).Effect(tool.Write).Permission(caller.Any).
 		Handle(func(c *sdk.ToolContext, in Input) (Output, error) {
 			out := Output{Sent: []Artwork{}}
 			q, err := in.query()

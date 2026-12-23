@@ -8,7 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/media"
-	"github.com/AlonaBot/AlonaBot/sdk/rpc"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/caller"
 
 	"github.com/shitianyaa/alonabot-plugin-pixiv/artwork"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/download"
@@ -23,7 +23,7 @@ const quality = "large"
 
 // Register 登记素材接口。
 func Register(p *sdk.Plugin, g *gallery.Gallery) {
-	p.RPC(artwork.Get).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, in artwork.Request) (artwork.Response, error) {
+	p.RPC(artwork.Get).Permission(caller.Any).Handle(func(c *sdk.RPCContext, in artwork.Request) (artwork.Response, error) {
 		return get(c, g, in)
 	})
 }
