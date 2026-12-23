@@ -37,12 +37,15 @@ type Connection struct {
 
 // ReadConnection 读取连接设置，地址由使用方校验。
 func ReadConnection(v config.Config) Connection {
-	return Connection{
-		Proxy:            v.String("network_proxy_url"),
-		Mirrors:          v.Strings("lolicon_image_proxy_origins"),
-		DirectLoliconAPI: v.String("network_proxy_mode") == "Lolicon API 不走代理",
-		PixivToken:       strings.TrimSpace(v.String("pixiv_refresh_token")),
+	c := Connection{
+		Mirrors:    v.Strings("lolicon_image_proxy_origins"),
+		PixivToken: strings.TrimSpace(v.String("pixiv_refresh_token")),
 	}
+	if v.String("network_proxy") == "使用代理" {
+		c.Proxy = v.String("network_proxy_url")
+		c.DirectLoliconAPI = v.String("network_proxy_mode") == "Lolicon API 不走代理"
+	}
+	return c
 }
 
 // ReadGlobal 读取并校验全局设置，在插件启动时调用。

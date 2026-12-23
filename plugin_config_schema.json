@@ -6,41 +6,14 @@
     "options": [
       "Lolicon",
       "Pixiv"
-    ]
+    ],
+    "hint": "/p 优先使用此图源。/pd 和 /pr 始终使用 Pixiv。"
   },
   "pixiv_refresh_token": {
     "type": "string",
-    "description": "Pixiv 刷新令牌（可选）",
-    "secret": true
-  },
-  "network_proxy_url": {
-    "type": "string",
-    "description": "出站代理地址（留空直连）",
-    "secret": true
-  },
-  "network_proxy_mode": {
-    "type": "string",
-    "description": "出站代理模式",
-    "default": "全部走代理",
-    "options": [
-      "全部走代理",
-      "Lolicon API 不走代理"
-    ]
-  },
-  "lolicon_image_proxy_origins": {
-    "type": "list",
-    "description": "Lolicon 图片反代（最多五个完整源地址）",
-    "default": []
-  },
-  "request_timeout": {
-    "type": "int",
-    "description": "请求超时（秒）",
-    "default": 30,
-    "slider": {
-      "min": 5,
-      "max": 120,
-      "step": 1
-    }
+    "description": "Pixiv 刷新令牌",
+    "secret": true,
+    "hint": "使用 Pixiv 时填写 Refresh Token。只用 Lolicon 可留空。"
   },
   "image_quality": {
     "type": "string",
@@ -51,81 +24,13 @@
       "large",
       "medium"
     ],
-    "profile": true
-  },
-  "max_image_mb": {
-    "type": "int",
-    "description": "单图软上限（MiB，0 关闭）",
-    "default": 10,
-    "slider": {
-      "min": 0,
-      "max": 25,
-      "step": 1
-    }
-  },
-  "image_price": {
-    "type": "int",
-    "description": "每张图片的价格（装有钱包时生效，0 免费）",
-    "default": 20
-  },
-  "rate_limit_seconds": {
-    "type": "int",
-    "description": "每用户冷却（秒，0 关闭）",
-    "default": 3,
-    "slider": {
-      "min": 0,
-      "max": 60,
-      "step": 1
-    }
-  },
-  "global_safety_terms": {
-    "type": "list",
-    "description": "全局屏蔽词",
-    "default": []
-  },
-  "keyword_match_mode": {
-    "type": "string",
-    "description": "关键词匹配模式",
-    "default": "宽松",
-    "options": [
-      "宽松",
-      "严格"
+    "profile": true,
+    "hint": "所选尺寸不可用时，不会自动切换画质。",
+    "labels": [
+      "原图",
+      "大图",
+      "中图"
     ]
-  },
-  "global_blacklisted_illust_ids": {
-    "type": "list",
-    "description": "全局屏蔽作品 ID",
-    "default": []
-  },
-  "allow_r18": {
-    "type": "bool",
-    "description": "允许混合成人分级作品",
-    "default": false,
-    "profile": true
-  },
-  "custom_terms": {
-    "type": "list",
-    "description": "会话附加屏蔽词",
-    "default": [],
-    "profile": true
-  },
-  "custom_blacklisted_illust_ids": {
-    "type": "list",
-    "description": "会话附加屏蔽作品 ID",
-    "default": [],
-    "profile": true
-  },
-  "exclude_ai": {
-    "type": "bool",
-    "description": "排除 AI 作品",
-    "default": true,
-    "profile": true
-  },
-  "filter_manga": {
-    "type": "bool",
-    "description": "排除漫画（仅 Pixiv 提供此标记）",
-    "default": true,
-    "profile": true
   },
   "max_count": {
     "type": "int",
@@ -140,18 +45,189 @@
   },
   "forward_threshold": {
     "type": "int",
-    "description": "合并转发阈值（超过才合并）",
+    "description": "合并转发阈值",
     "default": 1,
     "slider": {
       "min": 0,
       "max": 20,
       "step": 1
     },
-    "profile": true
+    "profile": true,
+    "hint": "超过此张数才合并。例如设为 1 时，单张直发，多张合并。0 表示始终合并，20 表示始终直发。"
   },
   "show_artwork_info": {
     "type": "bool",
-    "description": "显示标题和作品 ID",
-    "default": true
+    "description": "显示作品信息",
+    "default": true,
+    "hint": "在图片后附上标题、作品 ID 和多页作品的页码。",
+    "example": [
+      {
+        "input": "/pd 152606185",
+        "reply": [
+          {
+            "image": "examples/hoshino.jpg",
+            "alt": "Sharp《ホシノ》：小鸟游星野抱着小猫"
+          },
+          {
+            "text": "ホシノ · PID 152606185"
+          }
+        ],
+        "condition": {
+          "show_artwork_info": true
+        }
+      },
+      {
+        "input": "/pd 152606185",
+        "reply": [
+          {
+            "image": "examples/hoshino.jpg",
+            "alt": "Sharp《ホシノ》：小鸟游星野抱着小猫"
+          }
+        ],
+        "condition": {
+          "show_artwork_info": false
+        }
+      }
+    ]
+  },
+  "rate_limit_seconds": {
+    "type": "int",
+    "description": "每用户冷却时间（秒）",
+    "default": 3,
+    "slider": {
+      "min": 0,
+      "max": 60,
+      "step": 1
+    },
+    "hint": "设为 0 时关闭冷却。"
+  },
+  "image_price": {
+    "type": "int",
+    "description": "每张图片的价格",
+    "default": 20,
+    "hint": "启用钱包插件后生效，设为 0 时免费。",
+    "obvious_hint": true
+  },
+  "exclude_ai": {
+    "type": "bool",
+    "description": "排除标记为 AI 生成的作品",
+    "default": true,
+    "profile": true
+  },
+  "filter_manga": {
+    "type": "bool",
+    "description": "排除漫画",
+    "default": true,
+    "profile": true,
+    "hint": "仅 Pixiv 提供漫画标记。"
+  },
+  "allow_r18": {
+    "type": "bool",
+    "description": "允许混合成人分级作品",
+    "default": false,
+    "profile": true,
+    "hint": "默认仅发送全年龄作品。分级未知或标记为 R18G 的作品始终跳过。"
+  },
+  "keyword_match_mode": {
+    "type": "string",
+    "description": "屏蔽词匹配方式",
+    "default": "宽松",
+    "options": [
+      "宽松",
+      "严格"
+    ],
+    "hint": "宽松模式匹配完整关键词、标签和译名。严格模式还会检查搜索内容和标题中是否含有屏蔽词。"
+  },
+  "global_safety_terms": {
+    "type": "list",
+    "description": "全局屏蔽词",
+    "default": [],
+    "hint": "每项一个词，规范化后最多 64 个字符。"
+  },
+  "custom_terms": {
+    "type": "list",
+    "description": "会话附加屏蔽词",
+    "default": [],
+    "profile": true,
+    "hint": "与全局屏蔽词共同生效，每项最多 64 个字符。"
+  },
+  "global_blacklisted_illust_ids": {
+    "type": "list",
+    "description": "全局屏蔽作品 ID",
+    "default": [],
+    "hint": "每项填写一个正整数 PID，屏蔽该作品的所有页面。"
+  },
+  "custom_blacklisted_illust_ids": {
+    "type": "list",
+    "description": "会话附加屏蔽作品 ID",
+    "default": [],
+    "profile": true,
+    "hint": "填写数字 PID，与全局屏蔽列表共同生效。"
+  },
+  "network_proxy": {
+    "type": "string",
+    "description": "出站代理",
+    "default": "不使用代理",
+    "options": [
+      "不使用代理",
+      "使用代理"
+    ],
+    "hint": "直连时忽略已保存的代理地址和系统代理。"
+  },
+  "network_proxy_url": {
+    "type": "string",
+    "description": "代理地址",
+    "hint": "填写主机和端口，例如 http://127.0.0.1:10808 或 socks5h://127.0.0.1:10808。",
+    "condition": {
+      "network_proxy": "使用代理"
+    },
+    "required": true,
+    "secret": true,
+    "obvious_hint": true
+  },
+  "network_proxy_mode": {
+    "type": "string",
+    "description": "代理范围",
+    "condition": {
+      "network_proxy": "使用代理"
+    },
+    "default": "全部走代理",
+    "options": [
+      "全部走代理",
+      "Lolicon API 不走代理"
+    ],
+    "hint": "选择 Lolicon API 直连时，图片下载和 Pixiv 请求仍走代理。",
+    "labels": [
+      "全部走代理",
+      "仅 Lolicon API 直连"
+    ]
+  },
+  "lolicon_image_proxy_origins": {
+    "type": "list",
+    "description": "Lolicon 图片反代",
+    "default": [],
+    "hint": "按顺序尝试，最多 5 个。只填协议和主机（可带端口），例如 https://images.example.org。"
+  },
+  "request_timeout": {
+    "type": "int",
+    "description": "请求超时（秒）",
+    "default": 30,
+    "slider": {
+      "min": 5,
+      "max": 120,
+      "step": 1
+    },
+    "hint": "每次查询或每张图片单独计时。同一张图的多次反代尝试共用这段时间。"
+  },
+  "max_image_mb": {
+    "type": "int",
+    "description": "单图大小软上限（MiB）",
+    "default": 10,
+    "slider": {
+      "min": 0,
+      "max": 25,
+      "step": 1
+    },
+    "hint": "设为 0 时关闭软上限，仍受 128 MiB 下载上限和 Core 配额限制。"
   }
 }
