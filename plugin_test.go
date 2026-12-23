@@ -21,6 +21,7 @@ import (
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/delivery"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/download"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/model"
+	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/provider"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/provider/lolicon"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/service"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/testutil"
@@ -45,7 +46,7 @@ func TestCommands(t *testing.T) {
 		}
 		return testutil.Response(200, data)
 	})}
-	p := withService(&service.Service{Lolicon: lolicon.Client{HTTP: hclient}, Downloader: download.Downloader{HTTP: hclient}})
+	p := withService(&service.Service{Sources: []provider.Provider{lolicon.Client{HTTP: hclient}}, Downloader: download.Downloader{HTTP: hclient}})
 	h := plugintest.New(t).Plugin(p).Config(p, `{"rate_limit_seconds":0}`).Start()
 	user := plugintest.User{ID: "alice"}
 	for _, cmd := range []string{"/p", "/p 初音 白裙 1", "/p 3"} {
@@ -162,7 +163,7 @@ func TestWithoutCaption(t *testing.T) {
 
 func TestUploadFailureAndCleanup(t *testing.T) {
 	s := testutil.Fake(t, 2)
-	q := model.Query{Command: "p", Count: 2, Page: 1}
+	q := model.Query{Mode: model.Search, Count: 2, Page: 1}
 	cfg := testutil.Defaults()
 
 	pics, err := s.Collect(t.Context(), q, cfg)

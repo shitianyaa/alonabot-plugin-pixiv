@@ -1,3 +1,4 @@
+// Package config 读取并校验插件配置，把会话的 Profile 叠加到全局规则上。
 package config
 
 import (
@@ -9,21 +10,24 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/filter"
+	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/provider"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/service"
 )
 
 var errInvalid = errors.New("配置无效，请管理员检查画境拾珍配置。")
 
-// maxPrice keeps price times count far away from int64 overflow.
+// maxPrice 让单价乘以张数远离整数溢出。
 const maxPrice = 1_000_000_000
 
+// Global 是所有会话共用的设置。
 type Global struct {
-	defaults service.Options
+	defaults service.Options // 只读，会话设置在副本上叠加。
 	Cooldown time.Duration
 	ShowInfo bool
-	Price    int64 // Per confirmed image. 0 makes images free.
+	Price    int64 // 每张确认送达图片的价格，0 为免费。
 }
 
+// Connection 是访问上游的设置，修改后需要重载插件。
 type Connection struct {
 	Proxy            string
 	Mirrors          []string
@@ -31,6 +35,7 @@ type Connection struct {
 	PixivToken       string
 }
 
+// ReadConnection 读取连接设置，地址由使用方校验。
 func ReadConnection(v config.Config) Connection {
 	return Connection{
 		Proxy:            v.String("network_proxy_url"),
@@ -40,6 +45,7 @@ func ReadConnection(v config.Config) Connection {
 	}
 }
 
+// ReadGlobal 读取并校验全局设置，在插件启动时调用。
 func ReadGlobal(v config.Config) (Global, error) {
 	timeout, delay, mb := v.Int("request_timeout"), v.Int("rate_limit_seconds"), v.Int("max_image_mb")
 	if timeout < 5 || timeout > 120 || delay < 0 || delay > 60 || mb < 0 || mb > 25 {
@@ -62,10 +68,10 @@ func ReadGlobal(v config.Config) (Global, error) {
 	}
 	return Global{
 		defaults: service.Options{
-			Policy:     policy,
-			PixivFirst: v.String("preferred_image_source") == "Pixiv",
-			Timeout:    time.Duration(timeout) * time.Second,
-			MaxBytes:   mb << 20,
+			Policy:    policy,
+			Preferred: provider.ID(strings.ToLower(v.String("preferred_image_source"))),
+			Timeout:   time.Duration(timeout) * time.Second,
+			MaxBytes:  mb << 20,
 		},
 		Cooldown: time.Duration(delay) * time.Second,
 		ShowInfo: v.Bool("show_artwork_info"),
@@ -73,6 +79,7 @@ func ReadGlobal(v config.Config) (Global, error) {
 	}, nil
 }
 
+// addTerms 规范化屏蔽词并加入 terms，有一项无效就返回错误。
 func addTerms(terms map[string]bool, raw []string) error {
 	for _, value := range raw {
 		t := filter.Fold(value)
@@ -84,6 +91,7 @@ func addTerms(terms map[string]bool, raw []string) error {
 	return nil
 }
 
+// addIDs 把作品 ID 去掉前导零后加入 ids，有一项无效就返回错误。
 func addIDs(ids map[string]bool, raw []string) error {
 	for _, value := range raw {
 		id := strings.TrimLeft(strings.TrimSpace(value), "0")

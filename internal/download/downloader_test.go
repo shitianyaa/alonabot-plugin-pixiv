@@ -32,14 +32,15 @@ func TestDownloadLimitsAndMirrors(t *testing.T) {
 		return resp
 	})
 	limit := int64(len(data))
+	from := provider.Traits{ImageHosts: []string{"i.pximg.net"}, Mirrored: true}
 	w := testutil.Works(1).Works[0]
-	pic, err := s.Download(t.Context(), w, provider.Lolicon, time.Second, limit)
+	pic, err := s.Download(t.Context(), w, from, time.Second, limit)
 	if err != nil || calls != 2 {
 		t.Fatal(err, calls)
 	}
 	pic.Remove()
 	limit--
-	if _, err = s.Download(t.Context(), w, provider.Lolicon, time.Second, limit); !errors.Is(err, download.ErrTooLarge) || calls != 3 {
+	if _, err = s.Download(t.Context(), w, from, time.Second, limit); !errors.Is(err, download.ErrTooLarge) || calls != 3 {
 		t.Fatal("retried oversized image", err, calls)
 	}
 }

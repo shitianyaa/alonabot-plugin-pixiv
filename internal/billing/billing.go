@@ -1,4 +1,4 @@
-// Package billing charges the wallet for images that were confirmed as sent.
+// Package billing 按确认送达的张数从钱包扣款。没有安装钱包时取图免费。
 package billing
 
 import (
@@ -14,20 +14,20 @@ import (
 
 var errUnavailable = errors.New("钱包暂时不可用，请稍后再试。")
 
-// Account pays for one request. The zero value is free of charge.
+// Account 为一次取图付款，零值表示免费。
 type Account struct {
 	user  string
 	price int64
 }
 
-// Receipt describes a completed charge. Amount is 0 when nothing was charged.
+// Receipt 是扣款结果，没有扣款时 Amount 为 0。
 type Receipt struct {
 	Amount, Balance int64
 	Currency        string
 }
 
-// Open checks that the user can afford count images. Requests without a user,
-// a price or an installed wallet are free.
+// Open 确认用户付得起 count 张图片。没有触发用户、价格为 0 或没有安装钱包时免费。
+// 钱包已安装但无法访问时返回错误，文字可以直接展示给用户。
 func Open(ctx context.Context, user string, price int64, count int) (Account, error) {
 	if user == "" || price == 0 {
 		return Account{}, nil
@@ -55,8 +55,7 @@ func Open(ctx context.Context, user string, price int64, count int) (Account, er
 	return Account{user: user, price: price}, nil
 }
 
-// Charge debits the images that were confirmed as sent. The images are already
-// delivered, so a failed debit is logged and they stay free.
+// Charge 按确认送达的张数扣款。图片已经发出，因此扣款失败时只记录日志，不再补扣。
 func (a Account) Charge(ctx context.Context, sent int) Receipt {
 	if a.price == 0 || sent == 0 {
 		return Receipt{}

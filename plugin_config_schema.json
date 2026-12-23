@@ -1,7 +1,7 @@
 {
   "preferred_image_source": {
     "type": "string",
-    "description": "Preferred source",
+    "description": "首选图源",
     "default": "Lolicon",
     "options": [
       "Lolicon",
@@ -10,17 +10,17 @@
   },
   "pixiv_refresh_token": {
     "type": "string",
-    "description": "Pixiv refresh token",
+    "description": "Pixiv 刷新令牌（可选）",
     "secret": true
   },
   "network_proxy_url": {
     "type": "string",
-    "description": "Outbound proxy URL",
+    "description": "出站代理地址（留空直连）",
     "secret": true
   },
   "network_proxy_mode": {
     "type": "string",
-    "description": "Outbound proxy mode",
+    "description": "出站代理模式",
     "default": "全部走代理",
     "options": [
       "全部走代理",
@@ -29,12 +29,12 @@
   },
   "lolicon_image_proxy_origins": {
     "type": "list",
-    "description": "Lolicon image mirrors",
+    "description": "Lolicon 图片反代（最多五个完整源地址）",
     "default": []
   },
   "request_timeout": {
     "type": "int",
-    "description": "Request timeout (seconds)",
+    "description": "请求超时（秒）",
     "default": 30,
     "slider": {
       "min": 5,
@@ -44,7 +44,7 @@
   },
   "image_quality": {
     "type": "string",
-    "description": "Image quality",
+    "description": "图片画质",
     "default": "original",
     "options": [
       "original",
@@ -55,7 +55,7 @@
   },
   "max_image_mb": {
     "type": "int",
-    "description": "Image size limit (MiB)",
+    "description": "单图软上限（MiB，0 关闭）",
     "default": 10,
     "slider": {
       "min": 0,
@@ -65,12 +65,12 @@
   },
   "image_price": {
     "type": "int",
-    "description": "Price per image",
+    "description": "每张图片的价格（装有钱包时生效，0 免费）",
     "default": 20
   },
   "rate_limit_seconds": {
     "type": "int",
-    "description": "Cooldown (seconds)",
+    "description": "每用户冷却（秒，0 关闭）",
     "default": 3,
     "slider": {
       "min": 0,
@@ -80,12 +80,12 @@
   },
   "global_safety_terms": {
     "type": "list",
-    "description": "Blocked terms",
+    "description": "全局屏蔽词",
     "default": []
   },
   "keyword_match_mode": {
     "type": "string",
-    "description": "Match mode",
+    "description": "关键词匹配模式",
     "default": "宽松",
     "options": [
       "宽松",
@@ -94,42 +94,42 @@
   },
   "global_blacklisted_illust_ids": {
     "type": "list",
-    "description": "Blocked artwork IDs",
+    "description": "全局屏蔽作品 ID",
     "default": []
   },
   "allow_r18": {
     "type": "bool",
-    "description": "Allow mature content",
+    "description": "允许混合成人分级作品",
     "default": false,
     "profile": true
   },
   "custom_terms": {
     "type": "list",
-    "description": "Extra blocked terms",
+    "description": "会话附加屏蔽词",
     "default": [],
     "profile": true
   },
   "custom_blacklisted_illust_ids": {
     "type": "list",
-    "description": "Extra blocked artwork IDs",
+    "description": "会话附加屏蔽作品 ID",
     "default": [],
     "profile": true
   },
   "exclude_ai": {
     "type": "bool",
-    "description": "Exclude AI works",
+    "description": "排除 AI 作品",
     "default": true,
     "profile": true
   },
   "filter_manga": {
     "type": "bool",
-    "description": "Exclude manga",
+    "description": "排除漫画（仅 Pixiv 提供此标记）",
     "default": true,
     "profile": true
   },
   "max_count": {
     "type": "int",
-    "description": "Images per request",
+    "description": "单次最多张数",
     "default": 5,
     "slider": {
       "min": 1,
@@ -140,7 +140,7 @@
   },
   "forward_threshold": {
     "type": "int",
-    "description": "Forward above this count",
+    "description": "合并转发阈值（超过才合并）",
     "default": 1,
     "slider": {
       "min": 0,
@@ -151,7 +151,7 @@
   },
   "show_artwork_info": {
     "type": "bool",
-    "description": "Show artwork info",
+    "description": "显示标题和作品 ID",
     "default": true
   }
 }

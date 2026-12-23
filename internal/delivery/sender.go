@@ -1,3 +1,4 @@
+// Package delivery 上传图片并发到当前会话，返回平台确认送达的作品。
 package delivery
 
 import (
@@ -16,7 +17,7 @@ import (
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/model"
 )
 
-// Conversation is the chat that receives the images.
+// Conversation 是接收图片的会话。
 type Conversation interface {
 	context.Context
 	Session() string
@@ -24,6 +25,7 @@ type Conversation interface {
 	GetMessageFormats(string) (*message.OutboundDescription, error)
 }
 
+// upload 把临时文件交给 Core 的媒体库，返回可以发送的图片。
 func upload(c Conversation, pic download.Picture) (message.ImageSegment, error) {
 	f, err := os.Open(pic.Path)
 	if err != nil {
@@ -37,15 +39,19 @@ func upload(c Conversation, pic download.Picture) (message.ImageSegment, error) 
 	return message.Image(ref.Source()), nil
 }
 
+// Options 是会话的发送设置。
 type Options struct {
-	MaxCount         int
-	ForwardThreshold int
-	ShowInfo         bool
+	MaxCount         int  // 单次张数上限，请求超过时在消息中说明。
+	ForwardThreshold int  // 图片数量大于此值时合并转发。
+	ShowInfo         bool // 显示标题和 PID。
 }
 
-// Send returns the works whose delivery the platform confirmed. A forwarded
-// bundle is a single message, so its works are confirmed together or not at all.
+// Send 发送图片，返回平台确认送达的作品。requested 是用户请求的张数，用来说明为什么变少。
+//
+// 合并转发是一条消息，其中的作品要么全部确认，要么全部不确认。发送状态不明时停止后续发送，
+// 不重发也不返回错误。返回错误表示没有发出任何图片，文字可以直接展示给用户。
 func Send(c Conversation, pics []download.Picture, requested int, opts Options) ([]model.Work, error) {
+	// 1. 确认会话支持的消息格式。
 	forward := true
 	if desc, err := c.GetMessageFormats(c.Session()); err == nil && desc != nil {
 		for _, f := range desc.Formats {
@@ -60,6 +66,7 @@ func Send(c Conversation, pics []download.Picture, requested int, opts Options) 
 			}
 		}
 	}
+	// 2. 上传图片，跳过失败的。
 	var items []message.ForwardItem
 	var works []model.Work
 	for _, pic := range pics {
@@ -75,6 +82,7 @@ func Send(c Conversation, pics []download.Picture, requested int, opts Options) 
 	if len(items) == 0 {
 		return nil, errors.New("媒体上传失败，请检查容量和媒体配置。")
 	}
+	// 3. 张数变少时，在最后一张后面说明原因。
 	limit := min(requested, opts.MaxCount)
 	var notes []string
 	if limit < requested {
@@ -87,6 +95,7 @@ func Send(c Conversation, pics []download.Picture, requested int, opts Options) 
 		last := &items[len(items)-1]
 		last.Chain = append(last.Chain, message.Text("\n"+strings.Join(notes, "，")))
 	}
+	// 4. 合并转发或逐张发送。
 	send := func(content message.Content) bool {
 		res, err := c.Send(content)
 		var status message.SendStatus

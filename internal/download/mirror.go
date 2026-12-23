@@ -10,6 +10,7 @@ import (
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/provider"
 )
 
+// Origins 校验并去重管理员填写的反代源地址，最多五个，不能包含账号、路径或参数。
 func Origins(values []string) ([]url.URL, error) {
 	var list []url.URL
 	seen := map[string]bool{}
@@ -37,17 +38,18 @@ func Origins(values []string) ([]url.URL, error) {
 	return list, nil
 }
 
-func addresses(raw string, id provider.ID, mirrors []url.URL) []string {
+// addresses 返回下载 raw 时依次尝试的地址。主机不在图源的允许列表中时返回空。
+func addresses(raw string, from provider.Traits, mirrors []url.URL) []string {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" {
 		return nil
 	}
 	host := strings.ToLower(u.Host)
-	if host != "i.pximg.net" && (id != provider.Lolicon || !slices.Contains([]string{"i.pixiv.re", "i.pixiv.cat", "proxy.pixivel.moe"}, host)) {
+	if !slices.Contains(from.ImageHosts, host) {
 		return nil
 	}
 	var out []string
-	if id == provider.Lolicon {
+	if from.Mirrored {
 		for _, m := range mirrors {
 			clone := *u
 			clone.Host = m.Host

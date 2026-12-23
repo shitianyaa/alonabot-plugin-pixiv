@@ -1,18 +1,17 @@
-package command
+package gallery
 
 import (
 	"context"
 	"sync"
 )
 
-// queue runs one request per user at a time, so that a balance checked before
-// sending is not spent twice by parallel requests.
+// queue 让同一用户的请求依次执行，避免同时进行的请求花掉同一笔余额。零值可用。
 type queue struct {
 	mu   sync.Mutex
-	busy map[string]chan struct{}
+	busy map[string]chan struct{} // 用户当前请求结束时关闭的通道。
 }
 
-// enter waits for the user's earlier request. Call leave when done.
+// enter 等待用户之前的请求结束，完成后须调用 leave。ctx 结束时返回错误。
 func (q *queue) enter(ctx context.Context, user string) (leave func(), err error) {
 	for {
 		q.mu.Lock()

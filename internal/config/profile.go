@@ -8,12 +8,13 @@ import (
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/service"
 )
 
+// Profile 是当前会话生效的设置。
 type Profile struct {
 	Search    service.Options
-	Threshold int
+	Threshold int // 图片数量大于此值时合并转发。
 }
 
-// Resolve applies the Profile fields without modifying shared defaults.
+// Resolve 把会话设置叠加到全局规则上，会话只能追加屏蔽内容，不能移除全局规则。
 func (g Global) Resolve(v config.Config) (Profile, error) {
 	p := Profile{Search: g.defaults, Threshold: int(v.Int("forward_threshold"))}
 	p.Search.Adult = v.Bool("allow_r18")

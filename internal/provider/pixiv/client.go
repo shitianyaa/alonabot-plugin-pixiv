@@ -1,3 +1,4 @@
+// Package pixiv 使用 Pixiv 移动端接口搜索作品、读取指定作品和浏览榜单，需要用户提供刷新令牌。
 package pixiv
 
 import (
@@ -14,17 +15,30 @@ import (
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/provider"
 )
 
+// base 是移动端接口地址，agent 是对应的客户端标识。
 const base = "https://app-api.pixiv.net/v1/"
 const agent = "PixivIOSApp/7.13.3 (iOS 14.6; iPhone13,2)"
 
+// Client 访问 Pixiv，可以并发使用。访问令牌在首次请求时取得，过期后自动更新。
 type Client struct {
 	HTTP    *http.Client
-	Refresh string
-	mu      sync.Mutex
-	access  string
-	expiry  time.Time
+	Refresh string // 刷新令牌，为空时图源不可用。
+
+	mu     sync.Mutex // 保护下面的字段，并避免同时更新令牌。
+	access string
+	expiry time.Time
 }
 
+// Traits 声明 Pixiv 支持全部取图方式。没有刷新令牌时不支持任何方式，但仍能重新下载以前的作品。
+func (c *Client) Traits() provider.Traits {
+	t := provider.Traits{ID: "pixiv", Paged: true, ImageHosts: []string{"i.pximg.net"}, Referer: "https://www.pixiv.net/"}
+	if c.Refresh != "" {
+		t.Modes = []model.Mode{model.Search, model.Artwork, model.Ranking}
+	}
+	return t
+}
+
+// get 请求 endpoint 并解析到 dst。令牌被拒绝时更新一次再试。
 func (c *Client) get(ctx context.Context, endpoint string, dst any) error {
 	rejected := ""
 	for range 2 {
@@ -58,9 +72,11 @@ func (c *Client) get(ctx context.Context, endpoint string, dst any) error {
 	return provider.ErrAuth
 }
 
+// arrayKey 匹配推荐接口用来排除已看作品的数组参数。
 var arrayKey = regexp.MustCompile(`^(viewed|bookmark_illust_ids)(\[[0-9]*\])?$`)
 
-// Never follow an upstream URL directly or replace the original search.
+// continuation 从上游给出的下一页地址中取出翻页参数，地址不可信时返回空。
+// 不直接访问该地址，也不让它改变原来的搜索条件。
 func continuation(raw, path string) string {
 	u, e := url.Parse(raw)
 	if e != nil || u.Scheme != "https" || u.Host != "app-api.pixiv.net" || u.User != nil || u.Path != "/v1/"+path || u.Fragment != "" {
@@ -96,15 +112,16 @@ func continuation(raw, path string) string {
 	return out.Encode()
 }
 
+// Fetch 按 q.Mode 请求搜索、推荐、作品详情或榜单。没有关键词的搜索使用推荐接口。
 func (c *Client) Fetch(ctx context.Context, q model.Query, cursor string) (model.Batch, error) {
 	var b model.Batch
 	params := url.Values{"filter": {"for_ios"}}
 	path := "illust/recommended"
 	switch {
-	case q.Command == "pd":
+	case q.Mode == model.Artwork:
 		path = "illust/detail"
 		params.Set("illust_id", q.PID)
-	case q.Command == "pr":
+	case q.Mode == model.Ranking:
 		path = "illust/ranking"
 		params.Set("mode", q.Rank)
 	case q.Tag != "":
@@ -112,7 +129,7 @@ func (c *Client) Fetch(ctx context.Context, q model.Query, cursor string) (model
 		params.Set("word", q.Tag)
 		params.Set("search_target", "partial_match_for_tags")
 		params.Set("sort", "date_desc")
-	case q.Command == "p":
+	default:
 		params.Set("content_type", "illust")
 	}
 	if cursor != "" {
@@ -132,7 +149,7 @@ func (c *Client) Fetch(ctx context.Context, q model.Query, cursor string) (model
 	if err := c.get(ctx, base+path+"?"+params.Encode(), &data); err != nil {
 		return b, err
 	}
-	if q.Command == "pd" {
+	if q.Mode == model.Artwork {
 		x := data.Illust.normalize(q)
 		if x.PID != q.PID || x.URL == "" || x.Pages > 0 && q.Page > x.Pages {
 			return b, provider.ErrPage

@@ -15,7 +15,7 @@ import (
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/testutil"
 )
 
-// Only confirmed images are charged: 3 of 5 sends succeed, so the user pays 60 of 100.
+// 只为确认送达的图片付费：5 张中有 3 张成功，从 100 中扣除 60。
 func TestChargesConfirmedImages(t *testing.T) {
 	p, images := withService(testutil.Fake(t, 5)), 0
 	h := plugintest.New(t).Plugin(walletplugin.New()).Plugin(p).
@@ -34,7 +34,7 @@ func TestChargesConfirmedImages(t *testing.T) {
 	if last := r.Sends[len(r.Sends)-1].Text(); last != "已消费 60 金币，余额 40。" {
 		t.Fatal(last)
 	}
-	// The balance covers two images, so a request for three is refused before anything is sent.
+	// 余额只够两张，请求三张时不发图。
 	h.Text(chat, user, "/p 3").RequireReply(t, "余额不足：需要 60 金币，现有 40。")
 	h.Text(chat, user, "/余额").RequireReply(t, "金币余额：40")
 }

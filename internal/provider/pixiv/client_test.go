@@ -47,7 +47,7 @@ func TestPageAndRefresh(t *testing.T) {
 		}
 		return 200, `{"illust":{"id":21,"page_count":2,"x_restrict":0,"tags":[{"name":"a","translated_name":"b"}],"meta_pages":[{"image_urls":{"original":"one"}},{"image_urls":{"original":"two"}}]}}`
 	})
-	q := model.Query{Command: "pd", PID: "21", Page: 2, Quality: "original"}
+	q := model.Query{Mode: model.Artwork, PID: "21", Page: 2, Quality: "original"}
 	batch, err := c.Fetch(t.Context(), q, "")
 	if err != nil || len(batch.Works) != 1 || batch.Works[0].URL != "two" || batch.Works[0].Tags[1] != "b" || auth.Load() != 2 {
 		t.Fatal(batch, err)
@@ -63,7 +63,7 @@ func TestConcurrentToken(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 12 {
 		wg.Go(func() {
-			if _, err := c.Fetch(t.Context(), model.Query{Command: "pr", Rank: "day"}, ""); err != nil {
+			if _, err := c.Fetch(t.Context(), model.Query{Mode: model.Ranking, Rank: "day"}, ""); err != nil {
 				t.Error(err)
 			}
 		})
@@ -85,7 +85,7 @@ func TestSearchCursor(t *testing.T) {
 		}
 		return 200, `{"illusts":[{"id":1}],"next_url":"https://app-api.pixiv.net/v1/search/illust?offset=30&word=changed"}`
 	})
-	q := model.Query{Command: "p", Tag: "a b", Page: 1}
+	q := model.Query{Mode: model.Search, Tag: "a b", Page: 1}
 	b, err := c.Fetch(t.Context(), q, "")
 	if err != nil || b.Next != "offset=30" || b.Works[0].Rating != -1 {
 		t.Fatal(b, err)

@@ -1,27 +1,34 @@
-// Package artwork declares the free image service that other plugins can call.
+// Package artwork 声明画境拾珍对其他插件开放的免费素材接口。
+//
+// 作品按调用方所在会话的内容规则过滤，不会向用户收费。
+//
+//	got, err := artwork.Get.Call(ctx, artwork.Request{Tags: "風景"})
+//	if err != nil {
+//		return err
+//	}
+//	f, err := media.Open(ctx, message.MediaSource{MediaRef: got.Media})
 package artwork
 
 import "github.com/AlonaBot/AlonaBot/sdk/rpc"
 
-// PluginID identifies the plugin that provides the service.
+// PluginID 是画境拾珍插件的标识。
 const PluginID = "alonabot-plugin-pixiv"
 
-// Target is the service target. Look for it in rpc.Discover to see whether the plugin is available.
+// Target 是服务目标，可在 rpc.Discover 的结果中查找它来判断插件是否可用。
 const Target = PluginID + "/artwork"
 
-// Get returns one all-ages portrait artwork that follows the content rules of
-// the calling chat. It never charges the user. No match returns errcode.NotFound.
+// Get 返回一张全年龄竖图，没有符合条件的作品时返回 errcode.NotFound。
 var Get = rpc.JSON[Request, Response](Target)
 
-// Request selects a new artwork, or reloads Previous when it is set.
+// Request 选择一张新作品。设置了 Previous 时改为重新取得那张作品。
 type Request struct {
-	Tags     string     `json:"tags"`     // Space separated, all must match. Empty picks at random.
-	Exclude  []string   `json:"exclude"`  // Artwork IDs to skip.
-	Previous *Reference `json:"previous"` // Checked against the current rules before it is downloaded again.
+	Tags     string     `json:"tags"`     // 空格分隔的关键词，需要同时匹配，为空时随机。
+	Exclude  []string   `json:"exclude"`  // 要跳过的作品 ID。
+	Previous *Reference `json:"previous"` // 按当前规则重新核对后再下载。
 }
 
-// Reference holds everything needed to check and download an artwork again.
-// Store it as is and pass it back in Request.Previous.
+// Reference 保存重新核对和下载一张作品所需的信息。
+// 需要再次使用时原样保存，再放进 Request.Previous。
 type Reference struct {
 	PID    string   `json:"pid"`
 	Page   int      `json:"page"`
@@ -34,10 +41,8 @@ type Reference struct {
 	Manga  bool     `json:"manga"`
 }
 
-// Response carries the artwork and a media token that only the caller can read.
-//
-//	media.Open(ctx, message.MediaSource{MediaRef: response.Media})
+// Response 是选中的作品和图片。
 type Response struct {
 	Artwork Reference `json:"artwork"`
-	Media   string    `json:"media"`
+	Media   string    `json:"media"` // 只有调用方能读取的媒体引用。
 }

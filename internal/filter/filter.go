@@ -1,3 +1,4 @@
+// Package filter 判断查询和作品是否符合分级、屏蔽词等内容规则。
 package filter
 
 import (
@@ -9,14 +10,20 @@ import (
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/model"
 )
 
+// Policy 是一次请求适用的内容规则，已合并全局和会话设置。
 type Policy struct {
-	Adult, Strict, ExcludeAI, ExcludeManga bool
-	Blocked                                map[string]bool
-	Terms                                  map[string]bool
+	Adult        bool // 允许 R18，R18G 和未知分级始终拒绝。
+	Strict       bool // 屏蔽词按子串匹配，并检查标题。
+	ExcludeAI    bool
+	ExcludeManga bool
+	Blocked      map[string]bool // 屏蔽的作品 ID。
+	Terms        map[string]bool // 屏蔽词，须先经过 Fold。
 }
 
+// Fold 统一全半角和大小写并去掉首尾空白，让屏蔽词不受写法影响。
 func Fold(s string) string { return strings.TrimSpace(cases.Fold().String(norm.NFKC.String(s))) }
 
+// contains 报告 text 是否包含任一屏蔽词。
 func (p Policy) contains(text string) bool {
 	text = Fold(text)
 	for term := range p.Terms {
@@ -27,6 +34,7 @@ func (p Policy) contains(text string) bool {
 	return false
 }
 
+// Rejects 报告查询本身是否命中屏蔽规则，命中时不必请求图源。
 func (p Policy) Rejects(q model.Query) bool {
 	if p.Blocked[q.PID] || p.Terms[Fold(q.Tag)] {
 		return true
@@ -42,6 +50,7 @@ func (p Policy) Rejects(q model.Query) bool {
 	return false
 }
 
+// Allows 报告作品能否发送。信息不完整的作品一律拒绝。
 func (p Policy) Allows(w model.Work) bool {
 	if w.PID == "" || w.PID[0] < '1' || w.PID[0] > '9' || p.Blocked[w.PID] || w.Page < 1 || w.URL == "" {
 		return false
