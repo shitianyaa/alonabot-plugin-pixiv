@@ -49,7 +49,7 @@ func TestCommands(t *testing.T) {
 	h := plugintest.New(t).Plugin(p).Config(p, `{"rate_limit_seconds":0}`).Start()
 	user := plugintest.User{ID: "alice"}
 	for _, cmd := range []string{"/p", "/p 初音 白裙 1", "/p 3"} {
-		r := h.Text(plugintest.Group("a"), user, cmd)
+		r := h.Text(plugintest.Group(cmd), user, cmd)
 		if len(r.Sends) != 1 || !strings.Contains(r.Sends[0].Text(), "PID 9") {
 			t.Fatalf("%s: %+v", cmd, r)
 		}

@@ -15,11 +15,13 @@ import (
 type Service struct {
 	Lolicon, Pixiv provider.Provider
 	Downloader     download.Downloader
+	recent         recent
 }
 
 // Options applies to one request, including its session-specific limits.
 type Options struct {
 	filter.Policy
+	Session    string // Chat whose recent images are skipped. Empty skips nothing.
 	Limit      int
 	Timeout    time.Duration
 	PixivFirst bool
@@ -46,7 +48,11 @@ func (s *Service) Reload(ctx context.Context, w model.Work, source provider.ID, 
 	return s.Downloader.Download(ctx, w, source, cfg.Timeout, cfg.MaxBytes)
 }
 
+// Release lets the chat receive a collected work again. Call it when nothing was sent.
+func (s *Service) Release(session string, w model.Work) { s.recent.release(session, w) }
+
 // Collect returns temporary files owned by the caller. Remove each after use.
+// Works stay reserved for cfg.Session until they are released or expire.
 func (s *Service) Collect(ctx context.Context, q model.Query, cfg Options) ([]download.Picture, error) {
 	if cfg.Rejects(q) {
 		return nil, noMatch
@@ -70,13 +76,20 @@ func (s *Service) Collect(ctx context.Context, q model.Query, cfg Options) ([]do
 	seen := map[string]bool{}
 	var out []download.Picture
 	var failed error
+	repeated := false
 	for w := range candidates(ctx, src, q, b, cfg.Timeout) {
 		if seen[w.PID] || !cfg.Allows(w) || q.Portrait && !w.Portrait() {
+			continue
+		}
+		// An artwork requested by ID may be sent again at any time.
+		if cfg.Session != "" && !s.recent.claim(cfg.Session, w, q.Command == "pd") {
+			repeated = true
 			continue
 		}
 		seen[w.PID] = true
 		pic, e := s.Downloader.Download(ctx, w, src.id, cfg.Timeout, cfg.MaxBytes)
 		if e != nil {
+			s.recent.release(cfg.Session, w)
 			failed = e
 		} else {
 			out = append(out, pic)
@@ -96,6 +109,9 @@ func (s *Service) Collect(ctx context.Context, q model.Query, cfg Options) ([]do
 	}
 	if failed != nil {
 		return nil, failed
+	}
+	if repeated {
+		return nil, errors.New("符合条件的图片最近十分钟都发过了，请换个关键词或稍后再试。")
 	}
 	return nil, noMatch
 }

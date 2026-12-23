@@ -2,9 +2,13 @@ package service_test
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/download"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/model"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/provider"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/testutil"
@@ -147,4 +151,46 @@ func TestEmptyCursorPageCommitsToPixiv(t *testing.T) {
 	if err != nil || len(pics) != 1 {
 		t.Fatal(err, len(pics))
 	}
+}
+
+// A chat gets no repeats for ten minutes, except for an artwork requested by ID.
+// Failed downloads and released works stay available.
+func TestRecentWorks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := testutil.Fake(t, 2)
+		s.Pixiv = s.Lolicon
+		collect := func(session, command string, count int) string {
+			cfg := testutil.Defaults()
+			cfg.Session = session
+			pics, _ := s.Collect(t.Context(), model.Query{Command: command, Count: count, Page: 1}, cfg)
+			var ids string
+			for _, pic := range pics {
+				pic.Remove()
+				ids += pic.Work.PID
+			}
+			return ids
+		}
+		expect := func(got, want string) {
+			t.Helper()
+			if got != want {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+		}
+		working := s.Downloader
+		s.Downloader = download.Downloader{HTTP: &http.Client{Transport: testutil.Transport(func(*http.Request) *http.Response {
+			return testutil.Response(404, "")
+		})}}
+		expect(collect("a", "p", 1), "")
+		s.Downloader = working
+
+		expect(collect("a", "p", 1), "1")
+		expect(collect("a", "pr", 2), "2")
+		expect(collect("a", "p", 1), "")
+		expect(collect("a", "pd", 1), "1")
+		expect(collect("b", "p", 1), "1")
+		s.Release("a", testutil.Works(2).Works[1])
+		expect(collect("a", "p", 2), "2")
+		time.Sleep(10 * time.Minute)
+		expect(collect("a", "p", 2), "12")
+	})
 }

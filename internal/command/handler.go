@@ -90,6 +90,7 @@ func (b *Handler) fetch(c conversation, q model.Query) ([]model.Work, billing.Re
 	if err != nil {
 		return nil, billing.Receipt{}, err
 	}
+	cfg.Search.Session = c.Session()
 	pics, err := b.Service.Collect(c, q, cfg.Search)
 	if err != nil {
 		return nil, billing.Receipt{}, err
@@ -105,6 +106,9 @@ func (b *Handler) fetch(c conversation, q model.Query) ([]model.Work, billing.Re
 		ShowInfo:         b.Config.ShowInfo,
 	})
 	if err != nil {
+		for _, pic := range pics {
+			b.Service.Release(c.Session(), pic.Work)
+		}
 		return nil, billing.Receipt{}, err
 	}
 	return sent, account.Charge(c, len(sent)), nil

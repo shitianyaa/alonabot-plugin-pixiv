@@ -9,7 +9,7 @@
 | `command/` | 注册指令、Agent 工具和素材接口，解析参数、限制调用频率、按用户排队，发送结束后清理临时文件 |
 | `billing/` | 查询钱包余额，按确认送达的张数扣款 |
 | `config/` | 启动时读取全局配置，每次请求叠加当前会话的 Profile |
-| `service/` | `source.go` 选择图源，`selection.go` 决定随机顺序和分页，`service.go` 过滤候选并收集图片 |
+| `service/` | `source.go` 选择图源，`selection.go` 决定随机顺序和分页，`recent.go` 避免会话内短时间重复，`service.go` 过滤候选并收集图片 |
 | `provider/` | 图源接口和错误定义，`lolicon/`、`pixiv/` 各自处理上游协议 |
 | `model/`、`filter/` | 公共查询与作品结构、分级和屏蔽规则 |
 | `network/`、`download/` | 前者负责 HTTP 出口和响应解析，后者负责图片反代、格式校验与临时文件 |
