@@ -39,4 +39,4 @@ AlonaBot 取图插件，支持 Lolicon / Pixiv 搜图、指定作品取图和 Pi
 
 搜得到图却下载失败？试试在插件设置里配置出站代理或 Lolicon 图片反代。
 
-[指令与配置](docs/usage.md) · [开发说明](docs/development.md)
+[指令与配置](docs/usage.md) · [扩展指南](docs/extending.md) · [全部文档](docs/README.md) · [参与开发](CONTRIBUTING.md)
