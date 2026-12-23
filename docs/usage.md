@@ -37,7 +37,8 @@
 | --- | --- | --- |
 | `preferred_image_source` | Lolicon | 也可选 Pixiv |
 | `pixiv_refresh_token` | 未设置 | Pixiv 刷新令牌。认证失败时先检查令牌和出站代理 |
-| `network_proxy_url` | 未设置 | HTTP、SOCKS5 或 SOCKS5H 代理，须含主机与端口 |
+| `network_proxy` | 不使用代理 | 选择「使用代理」后显示代理地址和代理范围 |
+| `network_proxy_url` | 启用时必填 | HTTP、SOCKS5 或 SOCKS5H 代理，须含主机与端口 |
 | `network_proxy_mode` | 全部走代理 | 可选「Lolicon API 不走代理」，仅元数据直连 |
 | `lolicon_image_proxy_origins` | 空列表 | 最多五个 HTTP(S) 图片反代源地址，按顺序尝试 |
 | `request_timeout` | 30 | 单次查询或单图下载的超时秒数，5–120。反代重试共享单图时限 |
@@ -67,7 +68,7 @@
 
 ### 代理和图片传输
 
-- 出站代理留空时直连，插件不读取环境代理。可填写 `http://127.0.0.1:10808` 或 `socks5h://127.0.0.1:10808`。容器内应改用容器可达的地址。代理失败不会自动直连。
+- 默认直连，忽略已保存的地址和环境代理。旧版用户升级后请重新选择「使用代理」并确认地址。可填写 `http://127.0.0.1:10808` 或 `socks5h://127.0.0.1:10808`。容器内应改用容器可达的地址。代理失败不会自动直连。
 - 图片反代仅替换 Lolicon 返回的指定图片主机。填写可信的完整源地址，例如 `https://images.example.org`，不含账号、路径或查询参数。反代失败后尝试原图地址，出口仍按出站代理模式选择。Pixiv 登录和 API 不经过图片反代。
 - 修改令牌或代理后重载插件。若下载成功但图片无法送达，请确认 OneBot 实现端能访问 Core 临时媒体地址，或配置双方可见的共享目录。参见[适配器媒体设置](https://github.com/AlonaBot/alonabot-adapter-onebot11/blob/v0.5.1/README.zh-CN.md)。
 - 适配器明确声明不支持合并时改为逐张发送。提交后超时或部分成功时停止后续发送，不自动重发。

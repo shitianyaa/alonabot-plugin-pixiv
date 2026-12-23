@@ -190,3 +190,23 @@ func TestUploadFailureAndCleanup(t *testing.T) {
 	pics[1].Remove()
 	h.Text(chat, user, "/p").RequireReply(t, "媒体上传失败，请检查容量和媒体配置。")
 }
+
+func TestProxySelection(t *testing.T) {
+	for _, tc := range []struct {
+		settings string
+		enabled  bool
+	}{
+		{`{"network_proxy_url":"http://localhost:10808","network_proxy_mode":"Lolicon API 不走代理"}`, false},
+		{`{"network_proxy":"使用代理","network_proxy_url":"http://localhost:10808","network_proxy_mode":"Lolicon API 不走代理"}`, true},
+	} {
+		var got config.Connection
+		p := buildPlugin(func(c config.Connection) (*service.Service, func(), error) {
+			got = c
+			return &service.Service{}, nil, nil
+		})
+		plugintest.New(t).Plugin(p).Config(p, tc.settings).Start()
+		if (got.Proxy != "") != tc.enabled || got.DirectLoliconAPI != tc.enabled {
+			t.Errorf("代理设置未生效：enabled=%v", tc.enabled)
+		}
+	}
+}

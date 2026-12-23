@@ -13,14 +13,24 @@
     "description": "Pixiv 刷新令牌（可选）",
     "secret": true
   },
+  "network_proxy": {
+    "type": "string",
+    "description": "出站代理",
+    "default": "不使用代理",
+    "options": ["不使用代理", "使用代理"]
+  },
   "network_proxy_url": {
     "type": "string",
-    "description": "出站代理地址（留空直连）",
+    "description": "代理地址",
+    "hint": "例如 http://127.0.0.1:10808 或 socks5h://127.0.0.1:10808",
+    "condition": {"network_proxy": "使用代理"},
+    "required": true,
     "secret": true
   },
   "network_proxy_mode": {
     "type": "string",
-    "description": "出站代理模式",
+    "description": "代理范围",
+    "condition": {"network_proxy": "使用代理"},
     "default": "全部走代理",
     "options": [
       "全部走代理",
