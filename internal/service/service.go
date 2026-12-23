@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"maps"
 	"time"
 
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/download"
@@ -19,14 +20,31 @@ type Service struct {
 // Options applies to one request, including its session-specific limits.
 type Options struct {
 	filter.Policy
-	Limit                 int
-	Timeout               time.Duration
-	PixivFirst, ExcludeAI bool
-	Quality               string
-	MaxBytes              int64
+	Limit      int
+	Timeout    time.Duration
+	PixivFirst bool
+	Quality    string
+	MaxBytes   int64
 }
 
 const maxAttempts = 20
+
+// Exclude returns options that also skip the given artworks.
+func (o Options) Exclude(pids []string) Options {
+	o.Blocked = maps.Clone(o.Blocked)
+	for _, pid := range pids {
+		o.Blocked[pid] = true
+	}
+	return o
+}
+
+// Reload downloads a work found earlier, provided the current rules still allow it.
+func (s *Service) Reload(ctx context.Context, w model.Work, source provider.ID, cfg Options) (download.Picture, error) {
+	if !cfg.Allows(w) {
+		return download.Picture{}, noMatch
+	}
+	return s.Downloader.Download(ctx, w, source, cfg.Timeout, cfg.MaxBytes)
+}
 
 // Collect returns temporary files owned by the caller. Remove each after use.
 func (s *Service) Collect(ctx context.Context, q model.Query, cfg Options) ([]download.Picture, error) {
@@ -53,7 +71,7 @@ func (s *Service) Collect(ctx context.Context, q model.Query, cfg Options) ([]do
 	var out []download.Picture
 	var failed error
 	for w := range candidates(ctx, src, q, b, cfg.Timeout) {
-		if seen[w.PID] || !cfg.Allows(w) {
+		if seen[w.PID] || !cfg.Allows(w) || q.Portrait && !w.Portrait() {
 			continue
 		}
 		seen[w.PID] = true

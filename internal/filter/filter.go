@@ -10,9 +10,9 @@ import (
 )
 
 type Policy struct {
-	Adult, Strict bool
-	Blocked       map[string]bool
-	Terms         map[string]bool
+	Adult, Strict, ExcludeAI, ExcludeManga bool
+	Blocked                                map[string]bool
+	Terms                                  map[string]bool
 }
 
 func Fold(s string) string { return strings.TrimSpace(cases.Fold().String(norm.NFKC.String(s))) }
@@ -47,6 +47,9 @@ func (p Policy) Allows(w model.Work) bool {
 		return false
 	}
 	if w.Rating != 0 && !(p.Adult && w.Rating == 1) {
+		return false
+	}
+	if p.ExcludeAI && w.AI || p.ExcludeManga && w.Manga {
 		return false
 	}
 	for _, tag := range w.Tags {

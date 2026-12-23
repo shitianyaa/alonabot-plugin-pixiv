@@ -6,12 +6,19 @@ import (
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/model"
 )
 
+// aiGenerated is the illust_ai_type value of AI works.
+const aiGenerated = 2
+
 type links struct{ Original, Large, Medium string }
 type work struct {
-	ID     int64
-	Title  string
-	Rating *int `json:"x_restrict"`
-	Tags   []struct {
+	ID            int64
+	Title         string
+	Type          string
+	User          struct{ Name string }
+	AI            int `json:"illust_ai_type"`
+	Width, Height int
+	Rating        *int `json:"x_restrict"`
+	Tags          []struct {
 		Name        string
 		Translation string `json:"translated_name"`
 	}
@@ -26,7 +33,8 @@ type work struct {
 }
 
 func (w work) normalize(q model.Query) model.Work {
-	x := model.Work{PID: strconv.FormatInt(w.ID, 10), Title: w.Title, Page: q.Page, Pages: w.Count, Rating: -1}
+	x := model.Work{PID: strconv.FormatInt(w.ID, 10), Title: w.Title, Page: q.Page, Pages: w.Count, Rating: -1,
+		Author: w.User.Name, Width: w.Width, Height: w.Height, AI: w.AI == aiGenerated, Manga: w.Type == "manga"}
 	if w.Rating != nil {
 		x.Rating = *w.Rating
 	}

@@ -6,7 +6,8 @@
 
 | 目录 | 职责 |
 | --- | --- |
-| `command/` | 注册指令、解析参数、限制调用频率，发送结束后清理临时文件 |
+| `command/` | 注册指令、Agent 工具和素材接口，解析参数、限制调用频率、按用户排队，发送结束后清理临时文件 |
+| `billing/` | 查询钱包余额，按确认送达的张数扣款 |
 | `config/` | 启动时读取全局配置，每次请求叠加当前会话的 Profile |
 | `service/` | `source.go` 选择图源，`selection.go` 决定随机顺序和分页，`service.go` 过滤候选并收集图片 |
 | `provider/` | 图源接口和错误定义，`lolicon/`、`pixiv/` 各自处理上游协议 |
@@ -15,11 +16,21 @@
 | `delivery/` | 媒体上传、作品说明、合并转发和发送回执 |
 | `testutil/` | 仅供测试使用的模拟图源、HTTP 响应和图片样本 |
 
+根目录下的 `artwork/` 是供其他插件引用的公开接口，返回一张全年龄竖图和只有调用方能读取的媒体引用。作品按调用方所在会话的规则过滤，不收费。
+
+```go
+import "github.com/shitianyaa/alonabot-plugin-pixiv/artwork"
+
+got, err := artwork.Get.Call(c, artwork.Request{Tags: "風景"})
+```
+
+需要再次使用同一张图时，保存 `got.Artwork` 并放进 `Request.Previous`，插件会按当前会话的规则重新核对后再下载。
+
 `service.Collect` 只依赖标准上下文和取图参数，不依赖 AlonaBot SDK。调用方负责在使用完每张图片后调用 `Picture.Remove()`。新增图源时，先实现 `provider.Provider`，再检查入口组装、图源选择、分页策略和图片主机白名单。
 
 ## 本地开发
 
-使用 Go 1.27.1 或兼容版本和 AlonaBot CLI v0.6.1。在项目目录执行以下命令。
+使用 Go 1.27.1 或兼容版本和 AlonaBot CLI v0.7.0。在项目目录执行以下命令。
 
 ```sh
 go test ./...
@@ -28,7 +39,7 @@ alonabot check
 alonabot build
 ```
 
-日常开发无需打包。准备本地安装包或发布 Release 时运行 `alonabot pack --target windows/amd64 --target linux/amd64`，默认产物位于 `bin/`。AlonaBot v0.6.1 从 GitHub 仓库安装时会查找[最新正式 Release](https://github.com/AlonaBot/AlonaBot/blob/v0.6.1/internal/core/manage/github_release.go) 中的平台包。
+日常开发无需打包。准备本地安装包或发布 Release 时运行 `alonabot pack --target windows/amd64 --target linux/amd64`，默认产物位于 `bin/`。AlonaBot 从 GitHub 仓库安装时会查找最新正式 Release 中的平台包。
 
 单元测试、代理测试和 OneBot WebSocket 模拟使用本地数据。依赖内嵌 Core 的 `plugintest` 用例在非 Windows 上默认启用。Windows 需在 Core 能正常初始化 SQLite 时使用 `go test -tags alonabot_integration ./...`。
 

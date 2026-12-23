@@ -26,6 +26,10 @@ func TestFiltering(t *testing.T) {
 		t.Fatal("Strict title")
 	}
 	w.Title = "clean"
+	p.ExcludeAI, p.ExcludeManga = true, true
+	if !p.Allows(w) || p.Allows(model.Work{PID: "1", Page: 1, URL: "test", AI: true}) || p.Allows(model.Work{PID: "1", Page: 1, URL: "test", Manga: true}) {
+		t.Fatal("AI or manga")
+	}
 	for _, rating := range []int{-1, 1, 2, 99} {
 		w.Rating = rating
 		if p.Allows(w) {

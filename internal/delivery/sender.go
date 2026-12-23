@@ -1,18 +1,30 @@
 package delivery
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 
-	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/send"
 
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/download"
+	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/model"
 )
 
-func upload(c *sdk.CommandContext, pic download.Picture) (message.ImageSegment, error) {
+// Conversation is the chat that receives the images.
+type Conversation interface {
+	context.Context
+	Session() string
+	Send(message.Content, ...send.Options) (*message.SendResult, error)
+	GetMessageFormats(string) (*message.OutboundDescription, error)
+}
+
+func upload(c Conversation, pic download.Picture) (message.ImageSegment, error) {
 	f, err := os.Open(pic.Path)
 	if err != nil {
 		return message.ImageSegment{}, err
@@ -31,7 +43,9 @@ type Options struct {
 	ShowInfo         bool
 }
 
-func Send(c *sdk.CommandContext, pics []download.Picture, requested int, opts Options) error {
+// Send returns the works whose delivery the platform confirmed. A forwarded
+// bundle is a single message, so its works are confirmed together or not at all.
+func Send(c Conversation, pics []download.Picture, requested int, opts Options) ([]model.Work, error) {
 	forward := true
 	if desc, err := c.GetMessageFormats(c.Session()); err == nil && desc != nil {
 		for _, f := range desc.Formats {
@@ -42,22 +56,24 @@ func Send(c *sdk.CommandContext, pics []download.Picture, requested int, opts Op
 			case "forward":
 				forward = false
 			case "image":
-				return c.Reply("此会话不支持图片。")
+				return nil, errors.New("此会话不支持图片。")
 			}
 		}
 	}
 	var items []message.ForwardItem
+	var works []model.Work
 	for _, pic := range pics {
 		img, err := upload(c, pic)
 		if err != nil {
-			c.Logger().Warn("媒体上传失败", "pid", pic.Work.PID)
+			slog.Warn("Could not upload an image", "pid", pic.Work.PID, "error", err)
 			continue
 		}
 		chain := artworkChain(pic.Work, img, opts.ShowInfo)
 		items = append(items, message.ForwardItem{Chain: chain})
+		works = append(works, pic.Work)
 	}
 	if len(items) == 0 {
-		return c.Reply("媒体上传失败，请检查容量和媒体配置。")
+		return nil, errors.New("媒体上传失败，请检查容量和媒体配置。")
 	}
 	limit := min(requested, opts.MaxCount)
 	var notes []string
@@ -78,19 +94,21 @@ func Send(c *sdk.CommandContext, pics []download.Picture, requested int, opts Op
 			status = res.Status
 		}
 		if err != nil || status != message.SendAccepted {
-			c.Logger().Warn("发送未完全确认，停止后续发送", "status", int(status))
+			slog.Warn("A send was not fully confirmed, the remaining images are skipped", "status", int(status), "error", err)
 			return false
 		}
 		return true
 	}
 	if forward && len(items) > opts.ForwardThreshold {
-		send(message.Forward(items...))
-		return nil
+		if !send(message.Forward(items...)) {
+			return nil, nil
+		}
+		return works, nil
 	}
-	for _, item := range items {
+	for i, item := range items {
 		if !send(item.Chain) {
-			break
+			return works[:i], nil
 		}
 	}
-	return nil
+	return works, nil
 }

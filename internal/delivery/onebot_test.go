@@ -25,6 +25,8 @@ func (testCore) MediaURL(_ context.Context, token, base string) (string, time.Ti
 
 func (testCore) ReportFailure(context.Context, *errcode.Error) error { return nil }
 
+func (testCore) ReportConnection(context.Context, *errcode.Error) error { return nil }
+
 func TestOneBotWire(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -34,7 +36,7 @@ func TestOneBotWire(t *testing.T) {
 		server.Respond(name, func(map[string]any) (string, int, any) { return "ok", 0, map[string]any{"message_id": 101} })
 	}
 	data, _ := json.Marshal(map[string]string{"ws_url": server.URL()})
-	instance, err := onebot.New().Start(ctx, adapter.StartRequest{InstanceID: "test", ConfigJSON: data}, testCore{})
+	instance, err := onebot.New().Start(adapter.NewContext(ctx, adapter.StartRequest{InstanceID: "test", ConfigJSON: data}, testCore{}))
 	if err != nil {
 		t.Fatal(err)
 	}

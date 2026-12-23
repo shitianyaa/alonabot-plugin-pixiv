@@ -10,9 +10,12 @@ import (
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/model"
 )
 
+const maxTagLength = 48
+
 var (
 	artworkID = regexp.MustCompile(`^(?:https://(?:www\.)?pixiv\.net/(?:[a-z]{2}/)?artworks/([1-9][0-9]{0,19})/?|([1-9][0-9]{0,19}))$`)
 	number    = regexp.MustCompile(`^[+-]?[0-9]+$`)
+	ranks     = map[string]string{"日": "day", "周": "week", "月": "month", "day": "day", "week": "week", "month": "month"}
 )
 
 func parse(command, raw string) (model.Query, error) {
@@ -28,7 +31,7 @@ func parse(command, raw string) (model.Query, error) {
 			a = a[:n-1]
 		}
 		q.Tag = strings.Join(a, " ")
-		if utf8.RuneCountInString(q.Tag) > 48 {
+		if utf8.RuneCountInString(q.Tag) > maxTagLength {
 			return q, bad
 		}
 	case "pd", "pr":
@@ -45,7 +48,7 @@ func parse(command, raw string) (model.Query, error) {
 				q.Page, err = strconv.Atoi(a[1])
 			}
 		} else {
-			q.Rank = map[string]string{"日": "day", "周": "week", "月": "month", "day": "day", "week": "week", "month": "month"}[strings.ToLower(a[0])]
+			q.Rank = ranks[strings.ToLower(a[0])]
 			if q.Rank == "" {
 				return q, bad
 			}

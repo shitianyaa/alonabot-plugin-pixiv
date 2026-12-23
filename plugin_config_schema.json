@@ -13,11 +13,6 @@
     "description": "Pixiv refresh token",
     "secret": true
   },
-  "lolicon_exclude_ai": {
-    "type": "bool",
-    "description": "Exclude AI works on Lolicon",
-    "default": true
-  },
   "network_proxy_url": {
     "type": "string",
     "description": "Outbound proxy URL",
@@ -55,7 +50,8 @@
       "original",
       "large",
       "medium"
-    ]
+    ],
+    "profile": true
   },
   "max_image_mb": {
     "type": "int",
@@ -66,6 +62,11 @@
       "max": 25,
       "step": 1
     }
+  },
+  "image_price": {
+    "type": "int",
+    "description": "Price per image",
+    "default": 20
   },
   "rate_limit_seconds": {
     "type": "int",
@@ -106,6 +107,24 @@
     "type": "list",
     "description": "Extra blocked terms",
     "default": [],
+    "profile": true
+  },
+  "custom_blacklisted_illust_ids": {
+    "type": "list",
+    "description": "Extra blocked artwork IDs",
+    "default": [],
+    "profile": true
+  },
+  "exclude_ai": {
+    "type": "bool",
+    "description": "Exclude AI works",
+    "default": true,
+    "profile": true
+  },
+  "filter_manga": {
+    "type": "bool",
+    "description": "Exclude manga",
+    "default": true,
     "profile": true
   },
   "max_count": {

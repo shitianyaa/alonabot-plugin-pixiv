@@ -20,6 +20,7 @@ type Downloader struct {
 
 type Picture struct {
 	Work       model.Work
+	Source     provider.ID
 	Path, MIME string
 }
 
@@ -33,6 +34,7 @@ func (s *Downloader) Download(ctx context.Context, w model.Work, id provider.ID,
 	defer cancel()
 	for _, address := range addresses(w.URL, id, s.Mirrors) {
 		pic, err := s.tryImage(ctx, address, w, maxBytes)
+		pic.Source = id
 		if err == nil || errors.Is(err, ErrTooLarge) || ctx.Err() != nil {
 			return pic, err
 		}
@@ -78,7 +80,7 @@ func (s *Downloader) tryImage(ctx context.Context, address string, w model.Work,
 	if err != nil {
 		return Picture{}, badImage
 	}
-	pic := Picture{w, f.Name(), mime}
+	pic := Picture{Work: w, Path: f.Name(), MIME: mime}
 	_, err = f.Write(prefix[:n])
 	var size int64
 	if err == nil {

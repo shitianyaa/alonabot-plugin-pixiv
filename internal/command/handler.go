@@ -1,10 +1,16 @@
 package command
 
 import (
-	"github.com/AlonaBot/AlonaBot/sdk"
+	"fmt"
+	"log/slog"
 
+	"github.com/AlonaBot/AlonaBot/sdk"
+	sdkconfig "github.com/AlonaBot/AlonaBot/sdk/config"
+
+	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/billing"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/config"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/delivery"
+	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/model"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/service"
 )
 
@@ -16,6 +22,7 @@ type Handler struct {
 	Service  *service.Service
 	Config   config.Global
 	cooldown cooldown
+	queue    queue
 }
 
 func (b *Handler) Register(p *sdk.Plugin) {
@@ -32,6 +39,8 @@ func (b *Handler) Register(p *sdk.Plugin) {
 			return b.handle(c, cmd.name, raw)
 		})
 	}
+	b.registerTool(p)
+	b.registerArtwork(p)
 }
 
 func (b *Handler) handle(c *sdk.CommandContext, name, raw string) error {
@@ -39,29 +48,64 @@ func (b *Handler) handle(c *sdk.CommandContext, name, raw string) error {
 	if err != nil {
 		return c.Reply(err.Error())
 	}
-	cfg, err := b.Config.Resolve(c.Config())
-	if err != nil {
-		return c.Reply(err.Error())
-	}
 	if !b.cooldown.admit(c.User(), b.Config.Cooldown) {
 		return c.Reply("取图太频繁，请稍后再试。")
 	}
-	pics, err := b.Service.Collect(c, q, cfg.Search)
+	_, receipt, err := b.fetch(c, q)
 	if err != nil {
 		if c.Err() != nil {
 			return c.Err()
 		}
-		c.Logger().Warn("取图未完成", "command", name, "reason", err.Error())
+		slog.Warn("Image request was not completed", "command", name, "error", err)
 		return c.Reply(err.Error())
+	}
+	if receipt.Amount > 0 {
+		return c.Reply(fmt.Sprintf("已消费 %d %s，余额 %d。", receipt.Amount, receipt.Currency, receipt.Balance))
+	}
+	return nil
+}
+
+// conversation is implemented by command and tool contexts.
+type conversation interface {
+	delivery.Conversation
+	User() string
+	Config() sdkconfig.Config
+}
+
+// fetch finds, sends and charges for images. It returns the works confirmed as
+// sent. Errors carry text that can be shown to the user.
+func (b *Handler) fetch(c conversation, q model.Query) ([]model.Work, billing.Receipt, error) {
+	cfg, err := b.Config.Resolve(c.Config())
+	if err != nil {
+		return nil, billing.Receipt{}, err
+	}
+	if user := c.User(); user != "" {
+		leave, err := b.queue.enter(c, user)
+		if err != nil {
+			return nil, billing.Receipt{}, err
+		}
+		defer leave()
+	}
+	account, err := billing.Open(c, c.User(), b.Config.Price, min(q.Count, cfg.Search.Limit))
+	if err != nil {
+		return nil, billing.Receipt{}, err
+	}
+	pics, err := b.Service.Collect(c, q, cfg.Search)
+	if err != nil {
+		return nil, billing.Receipt{}, err
 	}
 	defer func() {
 		for _, pic := range pics {
 			pic.Remove()
 		}
 	}()
-	return delivery.Send(c, pics, q.Count, delivery.Options{
+	sent, err := delivery.Send(c, pics, q.Count, delivery.Options{
 		MaxCount:         cfg.Search.Limit,
 		ForwardThreshold: cfg.Threshold,
 		ShowInfo:         b.Config.ShowInfo,
 	})
+	if err != nil {
+		return nil, billing.Receipt{}, err
+	}
+	return sent, account.Charge(c, len(sent)), nil
 }

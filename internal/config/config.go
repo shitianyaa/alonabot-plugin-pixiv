@@ -14,10 +14,14 @@ import (
 
 var errInvalid = errors.New("配置无效，请管理员检查画境拾珍配置。")
 
+// maxPrice keeps price times count far away from int64 overflow.
+const maxPrice = 1_000_000_000
+
 type Global struct {
 	defaults service.Options
 	Cooldown time.Duration
 	ShowInfo bool
+	Price    int64 // Per confirmed image. 0 makes images free.
 }
 
 type Connection struct {
@@ -27,7 +31,7 @@ type Connection struct {
 	PixivToken       string
 }
 
-func ReadConnection(v config.Values) Connection {
+func ReadConnection(v config.Config) Connection {
 	return Connection{
 		Proxy:            v.String("network_proxy_url"),
 		Mirrors:          v.Strings("lolicon_image_proxy_origins"),
@@ -36,7 +40,7 @@ func ReadConnection(v config.Values) Connection {
 	}
 }
 
-func ReadGlobal(v config.Values) (Global, error) {
+func ReadGlobal(v config.Config) (Global, error) {
 	timeout, delay, mb := v.Int("request_timeout"), v.Int("rate_limit_seconds"), v.Int("max_image_mb")
 	if timeout < 5 || timeout > 120 || delay < 0 || delay > 60 || mb < 0 || mb > 25 {
 		return Global{}, errInvalid
@@ -49,24 +53,23 @@ func ReadGlobal(v config.Values) (Global, error) {
 	if err := addTerms(policy.Terms, v.Strings("global_safety_terms")); err != nil {
 		return Global{}, err
 	}
-	for _, raw := range v.Strings("global_blacklisted_illust_ids") {
-		id := strings.TrimLeft(strings.TrimSpace(raw), "0")
-		if id == "" || strings.Trim(id, "0123456789") != "" {
-			return Global{}, errInvalid
-		}
-		policy.Blocked[id] = true
+	if err := addIDs(policy.Blocked, v.Strings("global_blacklisted_illust_ids")); err != nil {
+		return Global{}, err
+	}
+	price := v.Int("image_price")
+	if price < 0 || price > maxPrice {
+		return Global{}, errInvalid
 	}
 	return Global{
 		defaults: service.Options{
 			Policy:     policy,
 			PixivFirst: v.String("preferred_image_source") == "Pixiv",
-			ExcludeAI:  v.Bool("lolicon_exclude_ai"),
-			Quality:    v.String("image_quality"),
 			Timeout:    time.Duration(timeout) * time.Second,
 			MaxBytes:   mb << 20,
 		},
 		Cooldown: time.Duration(delay) * time.Second,
 		ShowInfo: v.Bool("show_artwork_info"),
+		Price:    price,
 	}, nil
 }
 
@@ -77,6 +80,17 @@ func addTerms(terms map[string]bool, raw []string) error {
 			return errInvalid
 		}
 		terms[t] = true
+	}
+	return nil
+}
+
+func addIDs(ids map[string]bool, raw []string) error {
+	for _, value := range raw {
+		id := strings.TrimLeft(strings.TrimSpace(value), "0")
+		if id == "" || strings.Trim(id, "0123456789") != "" {
+			return errInvalid
+		}
+		ids[id] = true
 	}
 	return nil
 }

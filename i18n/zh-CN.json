@@ -17,9 +17,6 @@
     "pixiv_refresh_token": {
       "description": "Pixiv 刷新令牌（可选）"
     },
-    "lolicon_exclude_ai": {
-      "description": "Lolicon 排除 AI 作品"
-    },
     "network_proxy_url": {
       "description": "出站代理地址（留空直连）"
     },
@@ -38,6 +35,9 @@
     "max_image_mb": {
       "description": "单图软上限（MiB，0 关闭）"
     },
+    "image_price": {
+      "description": "每张图片的价格（装有钱包时生效，0 免费）"
+    },
     "rate_limit_seconds": {
       "description": "每用户冷却（秒，0 关闭）"
     },
@@ -55,6 +55,15 @@
     },
     "custom_terms": {
       "description": "会话附加屏蔽词"
+    },
+    "custom_blacklisted_illust_ids": {
+      "description": "会话附加屏蔽作品 ID"
+    },
+    "exclude_ai": {
+      "description": "排除 AI 作品"
+    },
+    "filter_manga": {
+      "description": "排除漫画（仅 Pixiv 提供此标记）"
     },
     "max_count": {
       "description": "单次最多张数"
