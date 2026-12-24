@@ -3,8 +3,8 @@ module github.com/shitianyaa/alonabot-plugin-pixiv
 go 1.27.1
 
 require (
-	github.com/AlonaBot/AlonaBot v0.6.2-0.20261223234750-11ae9a3ad013
-	github.com/AlonaBot/alonabot-adapter-onebot11 v0.5.2-0.20261223235206-737f876e535b
+	github.com/AlonaBot/AlonaBot v0.6.2-0.20261224003155-a3a99d36abf3
+	github.com/AlonaBot/alonabot-adapter-onebot11 v0.5.2-0.20261224003908-2c2f0fb8d55b
 	github.com/shitianyaa/alonabot-plugin-wallet v0.0.0
 	golang.org/x/text v0.42.0
 )
@@ -32,4 +32,4 @@ require (
 	modernc.org/sqlite v1.61.0 // indirect
 )
 
-replace github.com/shitianyaa/alonabot-plugin-wallet => github.com/FlanChanXwO/alonabot-plugin-wallet v0.0.0-20261223235207-1590ce454d10
+replace github.com/shitianyaa/alonabot-plugin-wallet => github.com/FlanChanXwO/alonabot-plugin-wallet v0.0.0-20261224003541-77a692044506
