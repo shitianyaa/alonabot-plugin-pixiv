@@ -112,4 +112,4 @@ func parseScenery(q *model.Query, args []string) bool {
 
 ## 新增素材接口
 
-在 `artwork` 包声明新的请求、响应和 `rpc.JSON` 变量，在 `internal/share` 实现并登记。已有接口的字段不能改名或改变含义。
+在 `artwork` 包声明新的请求、响应和 `rpc.JSON` 变量，在 `internal/share` 实现并登记。供其他插件调用的服务要显式声明 `.Permission(caller.Any)`。已有接口的字段不能改名或改变含义。
