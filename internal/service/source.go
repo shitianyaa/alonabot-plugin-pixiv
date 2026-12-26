@@ -25,10 +25,10 @@ func (s *Service) sourcesFor(q model.Query, preferred provider.ID) ([]provider.P
 	if len(list) > 0 {
 		return list, nil
 	}
-	if q.Mode == model.Search {
+	if q.Mode == model.Search && !q.HasSearchOptions() {
 		return nil, errors.New("Lolicon 最多支持三个关键词。更多条件需要配置 Pixiv Token。")
 	}
-	return nil, errors.New("请先配置 Pixiv Token。")
+	return nil, provider.ErrAuthRequired
 }
 
 // fetch 在 timeout 内向图源取一批候选。固定顺序的搜索结果会被打乱，避免总是得到同样的图。

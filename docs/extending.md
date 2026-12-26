@@ -73,7 +73,7 @@ func (c Client) Fetch(ctx context.Context, q model.Query, _ string) (model.Batch
 - 上游没有提供分级时 `Rating` 填 `-1`，这样的作品不会发送。
 - 结果有固定顺序、需要翻页时把 `Traits.Paged` 设为 `true`，并在 `Batch.Next` 返回下一页的游标，没有更多时留空。
 - `PID` 只能是不以 0 开头的数字，过滤规则和去重都依赖它。不同图源的作品 ID 可能相同。
-- 需要 Token 时，没有配置就让 `Traits.Modes` 为空，参考 `internal/provider/pixiv/client.go`。
+- 需要 Token 时，没有配置就让 `Traits.Modes` 为空（或仅保留可匿名访问的模式），参考 `internal/provider/pixiv/client.go`。
 - 参考 `internal/provider/lolicon/client_test.go`，用 `testutil.Transport` 模拟响应来测试参数和转换。
 
 ## 新增取图指令
@@ -81,13 +81,17 @@ func (c Client) Fetch(ctx context.Context, q model.Query, _ string) (model.Batch
 在 `internal/command/parser.go` 的 `imageCommands` 加一项，并写出参数解析函数。例如固定取一张风景图：
 
 ```go
-{"fj", "随机来一张风景", "/fj", parseScenery},
+{
+	name:        "fj",
+	description: "随机来一张风景",
+	usage:       "/fj",
+	parse:       parseScenery,
+},
 ```
 
 ```go
-func parseScenery(q *model.Query, args []string) bool {
-	q.Mode, q.Tag = model.Search, "風景"
-	return len(args) == 0
+func parseScenery(args []string) (parsedCommand, bool) {
+	return parsedCommand{query: model.Query{Mode: model.Search, Tag: "風景", Count: 1, Page: 1}}, len(args) == 0
 }
 ```
 

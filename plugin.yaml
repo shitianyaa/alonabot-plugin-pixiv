@@ -1,7 +1,7 @@
 id: alonabot-plugin-pixiv
 name: 画境拾珍
 author: Sham1k0
-description: Pixiv 与 Lolicon 双图源取图，支持多关键词搜索、指定作品页和日周月榜。
+description: Pixiv 与 Lolicon 双图源取图，支持搜图、指定作品、榜单、画师、关联推荐及 Agent 工具。
 version: 0.2.0
 source: github.com/shitianyaa/alonabot-plugin-pixiv
 role: plugin

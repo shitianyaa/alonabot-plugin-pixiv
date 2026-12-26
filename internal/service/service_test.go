@@ -231,6 +231,9 @@ func TestAuthorSeedAndAuthRequired(t *testing.T) {
 	if _, err := s.Collect(t.Context(), model.Query{Mode: model.Artwork, PID: "99", Page: 1, Count: 1}, testutil.Defaults()); !errors.Is(err, provider.ErrAuthRequired) {
 		t.Fatalf("expected ErrAuthRequired, got %v", err)
 	}
+	if _, err := s.Collect(t.Context(), model.Query{Mode: model.Search, Tag: "sky", Sort: "date_asc", Count: 1}, testutil.Defaults()); !errors.Is(err, provider.ErrAuthRequired) {
+		t.Fatalf("expected ErrAuthRequired for advanced search, got %v", err)
+	}
 	pics, err := s.Collect(t.Context(), model.Query{Mode: model.Author, SeedPID: "10", SeedPage: 1, PreferSameArtworkPages: true, Count: 2}, testutil.Defaults())
 	for _, pic := range pics {
 		defer pic.Remove()

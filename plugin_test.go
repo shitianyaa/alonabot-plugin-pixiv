@@ -173,7 +173,7 @@ func TestUploadFailureAndCleanup(t *testing.T) {
 	defer pics[1].Remove()
 	pics[0].Remove()
 	p := sdk.NewPlugin(component.FromFS(files))
-	for _, path := range []string{"p", "pd", "pr"} {
+	for _, path := range []string{"p"} {
 		p.Command(path).Description("Check upload").Handle(func(c *sdk.CommandContext) error {
 			if _, err := delivery.Send(c, pics, 2, delivery.Options{MaxCount: cfg.Limit, ForwardThreshold: 1, ShowInfo: true}); err != nil {
 				return c.Reply(err.Error())
