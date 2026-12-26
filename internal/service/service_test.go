@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"testing"
@@ -194,4 +195,47 @@ func TestRecentWorks(t *testing.T) {
 		time.Sleep(10 * time.Minute)
 		expect(collect("a", model.Search, 2), "12")
 	})
+}
+
+type stubAuthorProvider struct {
+	traits provider.Traits
+	fetch  func(model.Query, string) (model.Batch, error)
+}
+
+func (p stubAuthorProvider) Traits() provider.Traits { return p.traits }
+func (p stubAuthorProvider) Fetch(_ context.Context, q model.Query, cursor string) (model.Batch, error) {
+	return p.fetch(q, cursor)
+}
+
+func TestAuthorSeedAndAuthRequired(t *testing.T) {
+	s := testutil.Fake(t, 0)
+	s.Sources = []provider.Provider{stubAuthorProvider{
+		traits: provider.Traits{ID: "pixiv", Modes: []model.Mode{model.Artwork, model.Author}, Paged: true, ImageHosts: []string{"i.pximg.net"}},
+		fetch: func(q model.Query, _ string) (model.Batch, error) {
+			if q.Mode == model.Artwork && q.PID == "99" {
+				return model.Batch{}, provider.ErrAuthRequired
+			}
+			if q.Mode == model.Artwork {
+				return model.Batch{Works: []model.Work{{PID: "10", AuthorID: "7", Page: q.Page, Pages: 2, URL: "https://i.pximg.net/test", Tags: []string{"sky", "girl"}}}}, nil
+			}
+			if q.AuthorID != "7" {
+				t.Errorf("unexpected author id %q", q.AuthorID)
+			}
+			return model.Batch{Works: []model.Work{
+				{PID: "10", AuthorID: "7", Page: 1, URL: "https://i.pximg.net/test", Tags: []string{"sky", "girl"}},
+				{PID: "20", AuthorID: "7", Page: 1, URL: "https://i.pximg.net/test", Tags: []string{"girl"}},
+				{PID: "30", AuthorID: "7", Page: 1, URL: "https://i.pximg.net/test", Tags: []string{"sky"}},
+			}}, nil
+		},
+	}}
+	if _, err := s.Collect(t.Context(), model.Query{Mode: model.Artwork, PID: "99", Page: 1, Count: 1}, testutil.Defaults()); !errors.Is(err, provider.ErrAuthRequired) {
+		t.Fatalf("expected ErrAuthRequired, got %v", err)
+	}
+	pics, err := s.Collect(t.Context(), model.Query{Mode: model.Author, SeedPID: "10", SeedPage: 1, PreferSameArtworkPages: true, Count: 2}, testutil.Defaults())
+	for _, pic := range pics {
+		defer pic.Remove()
+	}
+	if err != nil || len(pics) != 2 || pics[0].Work.PID != "10" || pics[0].Work.Page != 2 || pics[1].Work.PID != "30" {
+		t.Fatalf("unexpected author seed order: %+v %v", pics, err)
+	}
 }

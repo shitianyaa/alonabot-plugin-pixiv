@@ -27,8 +27,11 @@ func TestFiltering(t *testing.T) {
 	}
 	w.Title = "clean"
 	p.ExcludeAI, p.ExcludeManga = true, true
-	if !p.Allows(w) || p.Allows(model.Work{PID: "1", Page: 1, URL: "test", AI: true}) || p.Allows(model.Work{PID: "1", Page: 1, URL: "test", Manga: true}) {
-		t.Fatal("AI or manga")
+	if !p.Allows(w) || p.Allows(model.Work{PID: "1", Page: 1, URL: "test", AI: true}) || p.Allows(model.Work{PID: "1", Page: 1, URL: "test", Manga: true}) || p.Allows(model.Work{PID: "1", Page: 1, URL: "test", Ugoira: true}) {
+		t.Fatal("AI, manga or ugoira")
+	}
+	if p.AllowsUser(model.User{ID: "9", Name: "abcdef", Account: "ok"}) || !p.AllowsUser(model.User{ID: "9", Name: "clean", Account: "artist"}) {
+		t.Fatal("user filter")
 	}
 	for _, rating := range []int{-1, 1, 2, 99} {
 		w.Rating = rating

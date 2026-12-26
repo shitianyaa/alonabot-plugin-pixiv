@@ -29,6 +29,7 @@ type Global struct {
 
 // Connection 是访问上游的设置，修改后需要重载插件。
 type Connection struct {
+	ProxyEnabled     bool
 	Proxy            string
 	Mirrors          []string
 	DirectLoliconAPI bool
@@ -38,11 +39,12 @@ type Connection struct {
 // ReadConnection 读取连接设置，地址由使用方校验。
 func ReadConnection(v config.Config) Connection {
 	c := Connection{
-		Mirrors:    v.Strings("lolicon_image_proxy_origins"),
-		PixivToken: strings.TrimSpace(v.String("pixiv_refresh_token")),
+		ProxyEnabled: v.Bool("network_proxy"),
+		Mirrors:      v.Strings("lolicon_image_proxy_origins"),
+		PixivToken:   strings.TrimSpace(v.String("pixiv_refresh_token")),
 	}
-	if v.String("network_proxy") == "使用代理" {
-		c.Proxy = v.String("network_proxy_url")
+	if c.ProxyEnabled {
+		c.Proxy = strings.TrimSpace(v.String("network_proxy_url"))
 		c.DirectLoliconAPI = v.String("network_proxy_mode") == "Lolicon API 不走代理"
 	}
 	return c

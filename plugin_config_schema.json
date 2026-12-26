@@ -7,13 +7,13 @@
       "Lolicon",
       "Pixiv"
     ],
-    "hint": "/p 优先使用此图源。/pd 和 /pr 始终使用 Pixiv。"
+    "hint": "/p 优先使用此图源。未配置 Token 时，指定作品和全年龄榜单会自动走 Pixiv 公开接口。"
   },
   "pixiv_refresh_token": {
     "type": "string",
     "description": "Pixiv 刷新令牌",
     "secret": true,
-    "hint": "使用 Pixiv 时填写 Refresh Token。只用 Lolicon 可留空。"
+    "hint": "填写 Refresh Token 可解锁 Pixiv 搜图、画师、关联和 R18 作品。留空时仍可用 Lolicon 搜图及 Pixiv 公开作品/榜单。"
   },
   "image_quality": {
     "type": "string",
@@ -25,12 +25,22 @@
       "medium"
     ],
     "profile": true,
-    "hint": "所选尺寸不可用时，不会自动切换画质。",
+    "hint": "选择原图且开启自动降档时，超过大小上限会改用大图重试一次。",
     "labels": [
       "原图",
       "大图",
       "中图"
     ]
+  },
+  "auto_downgrade_original": {
+    "type": "bool",
+    "description": "原图超限自动降档",
+    "default": true,
+    "profile": true,
+    "condition": {
+      "image_quality": "original"
+    },
+    "hint": "所选画质为原图且文件超过大小上限时，自动改用大图重试一次。"
   },
   "max_count": {
     "type": "int",
@@ -62,7 +72,7 @@
     "hint": "在图片后附上标题、作品 ID 和多页作品的页码。",
     "example": [
       {
-        "input": "/pd 152606185",
+        "input": "/p 152606185",
         "reply": [
           {
             "image": "examples/hoshino.jpg",
@@ -77,7 +87,7 @@
         }
       },
       {
-        "input": "/pd 152606185",
+        "input": "/p 152606185",
         "reply": [
           {
             "image": "examples/hoshino.jpg",
@@ -165,21 +175,17 @@
     "hint": "填写数字 PID，与全局屏蔽列表共同生效。"
   },
   "network_proxy": {
-    "type": "string",
-    "description": "出站代理",
-    "default": "不使用代理",
-    "options": [
-      "不使用代理",
-      "使用代理"
-    ],
-    "hint": "直连时忽略已保存的代理地址和系统代理。"
+    "type": "bool",
+    "description": "启用出站代理",
+    "default": false,
+    "hint": "关闭时完全直连，忽略已保存的代理地址和系统环境变量。"
   },
   "network_proxy_url": {
     "type": "string",
     "description": "代理地址",
     "hint": "填写主机和端口，例如 http://127.0.0.1:10808 或 socks5h://127.0.0.1:10808。",
     "condition": {
-      "network_proxy": "使用代理"
+      "network_proxy": true
     },
     "required": true,
     "secret": true,
@@ -189,7 +195,7 @@
     "type": "string",
     "description": "代理范围",
     "condition": {
-      "network_proxy": "使用代理"
+      "network_proxy": true
     },
     "default": "全部走代理",
     "options": [

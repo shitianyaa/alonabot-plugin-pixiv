@@ -5,6 +5,9 @@ package plugin
 import (
 	"context"
 	"embed"
+	"errors"
+	"net/url"
+	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/component"
@@ -58,9 +61,16 @@ func buildPlugin(start func(config.Connection) (*service.Service, func(), error)
 
 // newService 按连接配置创建全部图源和下载器。新增图源时在 Sources 中加入一项。
 func newService(cfg config.Connection) (*service.Service, func(), error) {
-	proxy, err := network.ProxyURL(cfg.Proxy)
-	if err != nil {
-		return nil, nil, err
+	var proxy *url.URL
+	if cfg.ProxyEnabled {
+		if strings.TrimSpace(cfg.Proxy) == "" {
+			return nil, nil, errors.New("已启用出站代理，请填写有效的代理地址")
+		}
+		var err error
+		proxy, err = network.ProxyURL(cfg.Proxy)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	mirrors, err := download.Origins(cfg.Mirrors)
 	if err != nil {

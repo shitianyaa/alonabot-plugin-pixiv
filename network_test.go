@@ -20,13 +20,14 @@ func TestNetworkRouting(t *testing.T) {
 	defer reject.Close()
 	proxy := reject.URL
 	for _, tc := range []struct {
-		proxy  string
-		skip   bool
-		direct int32
-	}{{"", false, 3}, {proxy, false, 0}, {proxy, true, 1}} {
+		enabled bool
+		proxy   string
+		skip    bool
+		direct  int32
+	}{{false, proxy, false, 3}, {true, proxy, false, 0}, {true, proxy, true, 1}} {
 		direct.Store(0)
 		proxied.Store(0)
-		s, closeClients, err := newService(config.Connection{Proxy: tc.proxy, DirectLoliconAPI: tc.skip, PixivToken: "test"})
+		s, closeClients, err := newService(config.Connection{ProxyEnabled: tc.enabled, Proxy: tc.proxy, DirectLoliconAPI: tc.skip, PixivToken: "test"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -40,7 +41,10 @@ func TestNetworkRouting(t *testing.T) {
 		}
 		closeClients()
 		if direct.Load() != tc.direct || proxied.Load() != 3-tc.direct {
-			t.Errorf("skip=%v direct=%d proxy=%d", tc.skip, direct.Load(), proxied.Load())
+			t.Errorf("enabled=%v skip=%v direct=%d proxy=%d", tc.enabled, tc.skip, direct.Load(), proxied.Load())
 		}
+	}
+	if _, _, err := newService(config.Connection{ProxyEnabled: true}); err == nil {
+		t.Fatal("expected error when proxy enabled with empty URL")
 	}
 }

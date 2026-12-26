@@ -1,0 +1,46 @@
+package agent
+
+import (
+	"testing"
+
+	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/model"
+)
+
+func TestInputParse(t *testing.T) {
+	in := Input{
+		QueryInput: QueryInput{
+			Mode: "artwork",
+			Targets: []TargetInput{
+				{Artwork: "https://www.pixiv.net/artworks/12345?utm=1", Page: 2},
+				{Artwork: "12345", Page: 2},
+				{Artwork: "67890"},
+			},
+			Orientation: "portrait",
+			AspectRatio: 0.75,
+		},
+		SendMode: "forward",
+	}
+	q, targets, opts, err := in.parse()
+	if err != nil || q.Mode != model.Artwork || len(targets) != 2 || q.Count != 2 || opts.SendMode != "forward" || !q.Selection.Active() {
+		t.Fatalf("unexpected parse result: q=%+v targets=%+v opts=%+v err=%v", q, targets, opts, err)
+	}
+	// recent 仅允许只读查询。
+	if _, _, _, err := (Input{QueryInput: QueryInput{Mode: "recent"}}).parse(); err == nil {
+		t.Fatal("expected error for mode=recent on image send tool")
+	}
+	if q, _, err := (QueryInput{Mode: "recent"}).parse(true); err != nil || q.Mode != "recent" {
+		t.Fatalf("expected recent allowed on read tool: %+v %v", q, err)
+	}
+	// 参数冲突或 count 不匹配。
+	for _, bad := range []Input{
+		{QueryInput: QueryInput{Tags: "a", Ranking: "day"}},
+		{QueryInput: QueryInput{Mode: "search"}},
+		{QueryInput: QueryInput{Mode: "artwork", Targets: []TargetInput{{Artwork: "123"}, {Artwork: "456"}}}, Count: 1},
+		{SendMode: "invalid"},
+		{MaxSizeMiB: -1},
+	} {
+		if _, _, _, err := bad.parse(); err == nil {
+			t.Errorf("expected error for %+v", bad)
+		}
+	}
+}

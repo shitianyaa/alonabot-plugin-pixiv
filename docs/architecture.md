@@ -5,13 +5,13 @@
 | 位置 | 负责什么 |
 | --- | --- |
 | `plugin.go` | 启动时创建图源和下载器，停止时关闭连接，登记三个入口 |
-| `internal/command/` | 聊天指令，解析参数并限制频率 |
-| `internal/agent/` | Agent 取图工具 |
+| `internal/command/` | 聊天指令（`/p`、`/pa`、`/ps`、`/pt`），解析参数并限制频率 |
+| `internal/agent/` | 4 个 Agent 工具（发图、只读查作品/最近发送、查画师、查上下文） |
 | `internal/share/` | 实现素材接口 |
 | `artwork/` | 素材接口的公开声明，供其他插件引用 |
-| `internal/gallery/` | 完成一次请求：排队、确认余额、找图、发送、扣款 |
-| `internal/service/` | 选择图源、翻页、过滤、去重并收集图片，不依赖 AlonaBot SDK |
-| `internal/provider/` | 图源接口和特点，`lolicon/`、`pixiv/` 各自处理上游协议 |
+| `internal/gallery/` | 统一编排：排队、确认余额、找图、发送、扣款、最近发送摘要与只读查询游标 |
+| `internal/service/` | 选择图源、翻页、过滤、去重、只读浏览、画师/热度转发并收集图片，不依赖 AlonaBot SDK |
+| `internal/provider/` | 图源接口和特点，`lolicon/`、`pixiv/`（含无 Token Web 匿名降级）各自处理上游协议 |
 | `internal/model/` | 查询、作品和取图方式 |
 | `internal/filter/` | 分级、屏蔽词等内容规则 |
 | `internal/download/` | 图片反代、主机检查、格式校验和临时文件 |

@@ -50,18 +50,29 @@ func (s *Service) selectSource(ctx context.Context, q model.Query, cfg Options) 
 		return nil, model.Batch{}, err
 	}
 	last := errNoMatch
+	authRequiredOnly := false
 	for _, src := range list {
 		if ctx.Err() != nil {
 			break
 		}
 		b, err := fetch(ctx, src, q, "", cfg.Timeout)
 		if err != nil {
+			if errors.Is(err, provider.ErrAuthRequired) {
+				if last == errNoMatch {
+					authRequiredOnly = true
+				}
+			} else {
+				authRequiredOnly = false
+			}
 			last = err
 			continue
 		}
 		if len(b.Works) > 0 || b.Next != "" {
 			return src, b, nil
 		}
+	}
+	if authRequiredOnly {
+		return nil, model.Batch{}, provider.ErrAuthRequired
 	}
 	return nil, model.Batch{}, last
 }

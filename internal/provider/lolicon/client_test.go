@@ -23,7 +23,11 @@ func TestSearchParameters(t *testing.T) {
 				if r.URL.Host != "api.lolicon.app" || strings.Join(v["tag"], ",") != "初音,白裙" || v.Get("r18") != tc.r18 || v.Get("size") != tc.size || v.Get("excludeAI") != "true" {
 					t.Fatal(v)
 				}
-				return testutil.Response(200, `{"data":[{"pid":2,"p":1,"urls":{"`+tc.size+`":"image"}}]}`)
+				urls := `"` + tc.size + `":"image"`
+				if tc.size != "regular" {
+					urls += `,"regular":"reg"`
+				}
+				return testutil.Response(200, `{"data":[{"pid":2,"p":1,"urls":{`+urls+`}}]}`)
 			})}}
 			q := model.Query{Tag: "初音 白裙", Quality: tc.quality, Adult: tc.adult, ExcludeAI: true}
 			b, err := c.Fetch(t.Context(), q, "")
@@ -31,7 +35,11 @@ func TestSearchParameters(t *testing.T) {
 				t.Fatal(err, b)
 			}
 			w := b.Works[0]
-			if w.Page != 2 || w.PID != "2" || w.URL != "image" || w.Rating != -1 {
+			wantFallback := ""
+			if tc.quality == "original" {
+				wantFallback = "reg"
+			}
+			if w.Page != 2 || w.PID != "2" || w.URL != "image" || w.FallbackURL != wantFallback || w.Rating != -1 {
 				t.Fatal(w)
 			}
 			q.Tag = "a b c d"

@@ -58,7 +58,7 @@ func TestCommands(t *testing.T) {
 			t.Fatal("media mismatch")
 		}
 	}
-	for _, cmd := range []string{"/pd 123 2", "/pr 周 3", "/p a b c d"} {
+	for _, cmd := range []string{"/pa 12345 2", "/ps 12345 3", "/p a b c d"} {
 		r := h.Text(plugintest.Private("alice"), user, cmd)
 		if len(r.Sends) != 1 || !strings.Contains(r.Sends[0].Text(), "Token") {
 			t.Errorf("%s: %+v", cmd, r)
@@ -148,7 +148,7 @@ func TestProfileIsolation(t *testing.T) {
 func TestProductionEntry(t *testing.T) {
 	p := New()
 	h := plugintest.New(t).Plugin(p).Start()
-	h.Text(plugintest.Private("test"), plugintest.User{ID: "test"}, "/pd 1").RequireReply(t, "请先配置 Pixiv Token。")
+	h.Text(plugintest.Private("test"), plugintest.User{ID: "test"}, "/pa 12345").RequireReply(t, "此功能需要配置 Pixiv Token。")
 }
 
 func TestWithoutCaption(t *testing.T) {
@@ -197,7 +197,7 @@ func TestProxySelection(t *testing.T) {
 		enabled  bool
 	}{
 		{`{"network_proxy_url":"http://localhost:10808","network_proxy_mode":"Lolicon API 不走代理"}`, false},
-		{`{"network_proxy":"使用代理","network_proxy_url":"http://localhost:10808","network_proxy_mode":"Lolicon API 不走代理"}`, true},
+		{`{"network_proxy":true,"network_proxy_url":"http://localhost:10808","network_proxy_mode":"Lolicon API 不走代理"}`, true},
 	} {
 		var got config.Connection
 		p := buildPlugin(func(c config.Connection) (*service.Service, func(), error) {

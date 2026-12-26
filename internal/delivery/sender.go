@@ -41,9 +41,10 @@ func upload(c Conversation, pic download.Picture) (message.ImageSegment, error) 
 
 // Options 是会话的发送设置。
 type Options struct {
-	MaxCount         int  // 单次张数上限，请求超过时在消息中说明。
-	ForwardThreshold int  // 图片数量大于此值时合并转发。
-	ShowInfo         bool // 显示标题和 PID。
+	MaxCount         int    // 单次张数上限，请求超过时在消息中说明。
+	ForwardThreshold int    // 图片数量大于此值时合并转发（SendMode 为 auto 或空时生效）。
+	SendMode         string // auto/空串按阈值，single 强制逐张直发，forward 在会话支持时强制合并转发。
+	ShowInfo         bool   // 显示标题和 PID。
 }
 
 // Send 发送图片，返回平台确认送达的作品。requested 是用户请求的张数，用来说明为什么变少。
@@ -108,7 +109,14 @@ func Send(c Conversation, pics []download.Picture, requested int, opts Options) 
 		}
 		return true
 	}
-	if forward && len(items) > opts.ForwardThreshold {
+	useForward := forward && len(items) > opts.ForwardThreshold
+	switch opts.SendMode {
+	case "single":
+		useForward = false
+	case "forward":
+		useForward = forward
+	}
+	if useForward {
 		if !send(message.Forward(items...)) {
 			return nil, nil
 		}

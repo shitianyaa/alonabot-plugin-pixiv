@@ -1,7 +1,7 @@
-github.com/AlonaBot/AlonaBot v0.6.2-0.20261224003155-a3a99d36abf3 h1:57un5PgxZu2mbziqAiQaNyTmxtiwSnLAQ95+gEuS1Ow=
-github.com/AlonaBot/AlonaBot v0.6.2-0.20261224003155-a3a99d36abf3/go.mod h1:BKpZiJdZM/VtJxTgZST/YC1fW7iIcInFhhA2bB7lcNA=
-github.com/AlonaBot/alonabot-adapter-onebot11 v0.5.2-0.20261224003908-2c2f0fb8d55b h1:T4OsgIFJzr1xz1WWeFGQDFOZpTnnyIbNkUUAjpxsUUo=
-github.com/AlonaBot/alonabot-adapter-onebot11 v0.5.2-0.20261224003908-2c2f0fb8d55b/go.mod h1:34BfxOfHulg/1jdra9O4NMpUbaMNf9G1SiDRAtSlSlY=
+github.com/AlonaBot/AlonaBot v0.7.0 h1:26LZjIL+6+BP9fQgcf4r4/PDFecemr0/g7XLtYlwqyY=
+github.com/AlonaBot/AlonaBot v0.7.0/go.mod h1:1u2NyB8Xe9gftxrrCR/eySksLGg43SWKO/Lc8q5L9Lo=
+github.com/AlonaBot/alonabot-adapter-onebot11 v0.6.0 h1:RsgfAFW5hnj5RllOvs9/CI8uh88JSD+OAgmWd4jsUug=
+github.com/AlonaBot/alonabot-adapter-onebot11 v0.6.0/go.mod h1:MRY+R7BSaR5DylBrBs0lggjWdoUsuARLt7ylZwTAZSA=
 github.com/FlanChanXwO/alonabot-plugin-wallet v0.0.0-20261224003541-77a692044506 h1:k3jMQJSemHfIIqLCcwj5y2m+z566or6YDVoXX+/2csg=
 github.com/FlanChanXwO/alonabot-plugin-wallet v0.0.0-20261224003541-77a692044506/go.mod h1:maqyn1GrG0OVRneDnJmMw81pw19lPvzo5Xl/vm5A4FE=
 github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAwZ/2OOE=

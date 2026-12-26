@@ -21,6 +21,7 @@ func (g Global) Resolve(v config.Config) (Profile, error) {
 	p.Search.ExcludeAI = v.Bool("exclude_ai")
 	p.Search.ExcludeManga = v.Bool("filter_manga")
 	p.Search.Quality = v.String("image_quality")
+	p.Search.AutoDowngradeOriginal = v.Bool("auto_downgrade_original")
 	p.Search.Limit = int(v.Int("max_count"))
 	if p.Search.Limit < 1 || p.Search.Limit > 20 || p.Threshold < 0 || p.Threshold > 20 {
 		return Profile{}, errInvalid

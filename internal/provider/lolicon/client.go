@@ -80,8 +80,13 @@ func (c Client) Fetch(ctx context.Context, q model.Query, _ string) (model.Batch
 				rating = 1
 			}
 		}
+		url := x.URLs[size]
+		fallback := ""
+		if q.Quality == "original" && x.URLs["regular"] != "" && x.URLs["regular"] != url {
+			fallback = x.URLs["regular"]
+		}
 		batch.Works = append(batch.Works, model.Work{
-			PID: strconv.FormatInt(x.PID, 10), Title: x.Title, Author: x.Author, URL: x.URLs[size], Tags: x.Tags,
+			PID: strconv.FormatInt(x.PID, 10), Title: x.Title, Author: x.Author, URL: url, FallbackURL: fallback, Tags: x.Tags,
 			Page: x.P + 1, Width: x.Width, Height: x.Height, Rating: rating, AI: x.AIType == aiGenerated,
 		})
 	}

@@ -50,9 +50,9 @@ func (p Policy) Rejects(q model.Query) bool {
 	return false
 }
 
-// Allows 报告作品能否发送。信息不完整的作品一律拒绝。
+// Allows 报告作品能否发送。信息不完整的作品和动图一律拒绝。
 func (p Policy) Allows(w model.Work) bool {
-	if w.PID == "" || w.PID[0] < '1' || w.PID[0] > '9' || p.Blocked[w.PID] || w.Page < 1 || w.URL == "" {
+	if w.PID == "" || w.PID[0] < '1' || w.PID[0] > '9' || p.Blocked[w.PID] || w.Page < 1 || w.URL == "" || w.Ugoira {
 		return false
 	}
 	if w.Rating != 0 && !(p.Adult && w.Rating == 1) {
@@ -67,4 +67,25 @@ func (p Policy) Allows(w model.Work) bool {
 		}
 	}
 	return !p.Strict || !p.contains(w.Title)
+}
+
+// AllowsUser 报告画师公开身份是否未命中屏蔽词规则。
+func (p Policy) AllowsUser(u model.User) bool {
+	if u.ID == "" {
+		return false
+	}
+	if p.Strict {
+		return !p.contains(u.Name) && !p.contains(u.Account)
+	}
+	for _, field := range []string{u.Name, u.Account} {
+		for _, part := range strings.Fields(field) {
+			if p.Terms[Fold(part)] {
+				return false
+			}
+		}
+		if folded := Fold(field); folded != "" && p.Terms[folded] {
+			return false
+		}
+	}
+	return true
 }
