@@ -44,7 +44,7 @@ func (t Traits) Supports(q model.Query) bool {
 	return true
 }
 
-// Provider 是一个图源，可以并发使用。接入新图源的步骤见 docs/extending.md。
+// Provider 是一个图源，可以并发使用。接入新图源可参考 internal/provider/lolicon 并在 plugin.go 与 scripts/layers.txt 登记。
 type Provider interface {
 	Traits() Traits
 	// Fetch 返回一批候选作品。cursor 为空时取第一批，否则是上一批的 Batch.Next。
@@ -62,6 +62,8 @@ type UserSearcher interface {
 
 // StatsFetcher 是可选接口，供支持补查作品公开热度统计的图源实现。
 type StatsFetcher interface {
+	// NeedsStats 判断图源能否补全缺失的统计。传入 nil 表示尚无统计。
+	NeedsStats(*model.Stats) bool
 	FetchStats(ctx context.Context, pid string) (model.Stats, error)
 }
 

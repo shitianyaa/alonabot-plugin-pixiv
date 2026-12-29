@@ -338,6 +338,11 @@ func (c *Client) GetUser(ctx context.Context, userID string) (model.User, error)
 	}, nil
 }
 
+// NeedsStats 只在移动端能补查的收藏数或浏览数缺失时请求详情。移动端不提供点赞数。
+func (c *Client) NeedsStats(stats *model.Stats) bool {
+	return c.Refresh != "" && (stats == nil || stats.Bookmarks == nil || stats.Views == nil)
+}
+
 // FetchStats 通过移动端作品详情接口补查作品互动统计。需要配置刷新令牌。
 func (c *Client) FetchStats(ctx context.Context, pid string) (model.Stats, error) {
 	if c.Refresh == "" {

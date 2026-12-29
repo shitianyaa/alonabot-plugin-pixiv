@@ -16,7 +16,7 @@ import (
 
 const (
 	artworksDescription = "只读查询公开作品候选、单件详情（使用 artwork_id，不支持 targets）或本会话最近一次发图摘要（mode=recent），不发图、不占去重。" +
-		"用户要求挑热门图时传 include_stats=true 补查点赞/收藏/浏览（未知为 null，不当 0）；" +
+		"用户要求挑热门图时传 include_stats=true 补查收藏/浏览（未知为 null，不当 0）；" +
 		"用户追问刚才那张图的画师或要同作者/同类型图时先查 mode=recent。"
 	usersDescription   = "只读按名称搜索 Pixiv 画师或按 ID 查询公开身份，不发图。同名结果交由用户确认。"
 	contextDescription = "只读查看当前会话生效的取图上限、画质、安全开关及可用图源与模式。"
@@ -26,7 +26,7 @@ const (
 type ArtworksInput struct {
 	QueryInput
 	Limit        int    `json:"limit,omitempty" jsonschema:"最多返回的候选数量，默认 5，范围 1 至 20"`
-	IncludeStats bool   `json:"include_stats,omitempty" jsonschema:"是否补查点赞、收藏和浏览数，默认 false"`
+	IncludeStats bool   `json:"include_stats,omitempty" jsonschema:"是否补查收藏和浏览数，默认 false"`
 	Cursor       string `json:"cursor,omitempty" jsonschema:"续查游标，传入时只需传 cursor"`
 }
 
@@ -75,12 +75,13 @@ func registerReadTools(p *sdk.Plugin, g *gallery.Gallery) {
 		Handle(func(c *sdk.ToolContext, in ArtworksInput) (ArtworksOutput, error) {
 			out := ArtworksOutput{Records: []ArtworkRecord{}}
 			var q model.Query
+			var isRecent bool
 			var err error
 			if in.Cursor != "" && (!reflect.ValueOf(in.QueryInput).IsZero() || in.IncludeStats || in.Limit != 0) {
 				return out, errcode.InvalidArgument.New("续查时只传 cursor")
 			}
 			if in.Cursor == "" {
-				q, _, err = in.QueryInput.parse(true)
+				q, isRecent, err = in.QueryInput.parseRead()
 				if err != nil {
 					return out, err
 				}
@@ -89,7 +90,12 @@ func registerReadTools(p *sdk.Plugin, g *gallery.Gallery) {
 			if limit < 1 || limit > 20 {
 				return out, errcode.InvalidArgument.New("limit 须在 1 至 20 之间")
 			}
-			page, err := g.SearchArtworks(c, q, limit, in.Cursor, in.IncludeStats)
+			var page gallery.ArtworkPage
+			if isRecent {
+				page, err = g.RecentArtworksPage(c, limit, in.IncludeStats)
+			} else {
+				page, err = g.SearchArtworks(c, q, limit, in.Cursor, in.IncludeStats)
+			}
 			if err != nil {
 				if c.Err() != nil {
 					return out, c.Err()

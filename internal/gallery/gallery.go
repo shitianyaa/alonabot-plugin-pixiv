@@ -1,12 +1,11 @@
 // Package gallery 完成一次取图请求：排队、找图并发送到会话，
-// 并统一提供只读作品查询、画师查询和会话上下文信息。
+// 并统一提供只读作品查询、画师查询、素材取图和会话上下文信息。
 //
-// 聊天指令和 Agent 工具都通过它取图，因此规则始终一致。
+// 聊天指令、Agent 工具和素材接口都通过它取图，因此规则始终一致。
 package gallery
 
 import (
 	"slices"
-	"sync"
 
 	sdkconfig "github.com/AlonaBot/AlonaBot/sdk/config"
 
@@ -22,9 +21,9 @@ type Gallery struct {
 	Config  config.Global
 	queue   queue
 
-	mu      sync.Mutex
-	recent  map[string]recentEntry  // 会话最近一次成功发出的作品摘要。
-	cursors map[string]*cursorState // 只读查询的有界内存分页游标。
+	recent         recentCache
+	artworkCursors cursorStore[artworkCursor]
+	userCursors    cursorStore[userCursor]
 }
 
 // Conversation 是发起取图的会话，指令和工具的上下文都满足。
@@ -97,6 +96,6 @@ func (g *Gallery) SendWithOptions(c Conversation, q model.Query, opts SendOption
 		SendMode:         opts.SendMode,
 		ShowInfo:         g.Config.ShowInfo,
 	})
-	g.recordRecent(cfg.Search.Session, result.Sent)
+	g.recent.record(cfg.Search.Session, result.Sent)
 	return result, err
 }

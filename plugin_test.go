@@ -18,9 +18,11 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/tool"
 
+	"github.com/shitianyaa/alonabot-plugin-pixiv/artwork"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/config"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/delivery"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/download"
+	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/gallery"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/model"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/provider"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/provider/lolicon"
@@ -161,6 +163,17 @@ func TestProfileIsolation(t *testing.T) {
 	}
 	if _, err := base.WithOverrides(map[string]json.RawMessage{"global_safety_terms": json.RawMessage("[]")}); err == nil {
 		t.Error("global override")
+	}
+	invalid, err := base.WithOverrides(map[string]json.RawMessage{"custom_blacklisted_illust_ids": json.RawMessage(`["invalid"]`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := gallery.Gallery{Config: global, Service: testutil.Fake(t, 0)}
+	if _, err := g.FetchArtwork(t.Context(), invalid, artwork.Request{}); errcode.Of(err) != errcode.FailedPrecondition {
+		t.Errorf("invalid profile: %v", err)
+	}
+	if _, err := g.FetchArtwork(t.Context(), base, artwork.Request{}); errcode.Of(err) != errcode.NotFound {
+		t.Errorf("no match: %v", err)
 	}
 }
 

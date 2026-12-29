@@ -6,11 +6,11 @@
 | --- | --- |
 | `plugin.go` | 启动时创建图源和下载器，停止时关闭连接，登记三个入口 |
 | `internal/command/` | 聊天指令（`/p`、`/pd`、`/pa`），解析参数并限制频率 |
-| `internal/agent/` | 4 个 Agent 工具（发图、只读查作品/最近发送、查画师、查上下文） |
-| `internal/share/` | 实现素材接口 |
+| `internal/agent/` | 4 个 Agent 工具（发图、只读查作品/最近发送、查画师、查上下文），注册与参数解析分文件维护 |
+| `internal/share/` | 实现素材接口，通过 `gallery.FetchArtwork` 统一取图 |
 | `artwork/` | 素材接口的公开声明，供其他插件引用 |
-| `internal/gallery/` | 统一编排：排队、找图、发送、最近发送摘要与只读查询游标 |
-| `internal/service/` | 选择图源、翻页、过滤、去重、只读浏览、画师/热度转发并收集图片，不依赖 AlonaBot SDK |
+| `internal/gallery/` | 统一编排：排队、发图、素材取图、会话最近记录缓存与分类型游标表 |
+| `internal/service/` | 按职责拆分为发图收集、只读浏览、画师种子排序与元信息查询，不依赖 AlonaBot SDK |
 | `internal/provider/` | 图源接口和特点，`lolicon/`、`pixiv/` 各自处理上游协议 |
 | `internal/model/` | 查询、作品和取图方式 |
 | `internal/filter/` | 分级、屏蔽词等内容规则 |
@@ -23,9 +23,8 @@
 依赖只能向一个方向走：
 
 ```text
-command、agent ─→ gallery ─→ delivery
-                          └→ service ─→ provider、filter、download ─→ model
-share ─→ gallery 中的 service 和 config
+command、agent、share ─→ gallery ─→ delivery
+                                 └→ service ─→ provider、filter、download ─→ model
 plugin.go ─→ provider/lolicon、provider/pixiv
 ```
 

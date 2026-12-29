@@ -7,21 +7,20 @@ AlonaBot 取图插件，支持多个图源、聊天指令、Agent 工具和供�
 | 任务 | 先读 | 修改位置 |
 | --- | --- | --- |
 | 了解代码如何分工 | [架构](docs/architecture.md) | |
-| 新增图源 | [扩展指南](docs/extending.md#新增图源) | `internal/provider/<图源>/`、`plugin.go` |
-| 新增取图指令 | [扩展指南](docs/extending.md#新增取图指令) | `internal/command/parser.go` |
-| 新增取图方式 | [扩展指南](docs/extending.md#新增取图方式) | `internal/model/`、支持它的图源 |
-| 新增过滤规则或配置 | [扩展指南](docs/extending.md#新增过滤规则或会话配置) | `internal/filter/`、`internal/config/` |
-| 修改排队和发送 | [架构](docs/architecture.md#一次取图的过程) | `internal/gallery/`、`delivery/` |
-| 修改素材接口 | [架构](docs/architecture.md#必须保持的约定) | `artwork/`、`internal/share/` |
-| 准备环境、调试、发布 | [开发与验证](docs/development.md) | `scripts/` |
-| 提交代码 | [参与开发](CONTRIBUTING.md) | |
+| 新增图源 | [架构](docs/architecture.md)、参考 `internal/provider/lolicon/` | `internal/provider/<图源>/`、`plugin.go`、`scripts/layers.txt` |
+| 新增取图指令 | [架构](docs/architecture.md) | `internal/command/parser.go` |
+| 新增取图方式 | [架构](docs/architecture.md) | `internal/model/`、支持它的图源 |
+| 新增过滤规则或配置 | [架构](docs/architecture.md) | `internal/filter/`、`internal/config/`、`plugin_config_schema.json` |
+| 修改排队和发送 | [架构](docs/architecture.md#一次取图的过程) | `internal/gallery/`、`internal/delivery/` |
+| 修改素材接口 | [架构](docs/architecture.md#必须保持的约定) | `artwork/`、`internal/gallery/artwork.go`、`internal/share/` |
+| 准备环境、调试、提交与发布 | [参与开发](CONTRIBUTING.md) | `scripts/`、`.github/workflows/` |
 
-编写插件时使用 `alonabot-plugin` 和 `alonabot-engineering` 技能，[安装方法](CONTRIBUTING.md#配合-ai-工具开发)。没有技能时按本仓库文档执行。
+编写插件时可配合 `alonabot-plugin` 和 `alonabot-engineering` 技能；没有技能时按本仓库文档执行。
 
 ## 规则
 
 1. 图源之间的差别写在 `provider.Traits` 中。`service` 和 `download` 不判断具体是哪个图源。
-2. 新入口通过 `gallery.Send` 取图，不要自己排队或发送，避免绕过过滤和去重。
+2. 新入口通过 `gallery` 取图，不要自己排队或发送，避免绕过过滤和去重。
 3. `artwork` 包是其他插件引用的公开接口，已发布的字段和图源 ID 不能修改。
 4. 令牌、代理地址和上游响应不能写入日志或展示给用户。
 5. 图片只从图源声明的主机下载，不跟随重定向。

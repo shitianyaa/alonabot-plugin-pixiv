@@ -16,9 +16,9 @@ internal/download: internal/model internal/network internal/provider
 internal/service: internal/download internal/filter internal/model internal/provider
 internal/delivery: internal/download internal/model
 internal/config: internal/filter internal/provider internal/service
-internal/gallery: internal/config internal/delivery internal/model internal/service
-internal/share: artwork internal/download internal/gallery internal/model internal/provider internal/service
+internal/gallery: artwork internal/config internal/delivery internal/download internal/model internal/provider internal/service
 
-# 入口通过 gallery 取图，入口之间互不引用
+# 入口统一通过 gallery 取图，入口之间互不引用
+internal/share: artwork internal/gallery
 internal/command: internal/gallery internal/model
 internal/agent: internal/gallery internal/model

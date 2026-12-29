@@ -24,18 +24,18 @@ func TestInputParse(t *testing.T) {
 	if err != nil || q.Mode != model.Artwork || len(targets) != 2 || q.Count != 2 || opts.SendMode != "forward" || !q.Selection.Active() {
 		t.Fatalf("unexpected parse result: q=%+v targets=%+v opts=%+v err=%v", q, targets, opts, err)
 	}
-	if _, _, err := in.QueryInput.parse(true); err == nil {
+	if _, _, err := in.QueryInput.parseRead(); err == nil {
 		t.Fatal("read tool ignored targets")
 	}
-	if q, _, err := (QueryInput{Tags: " sky ", Sort: "date_asc"}).parse(true); err != nil || q.Sort != "date_asc" || q.Tag != "sky" {
+	if q, isRecent, err := (QueryInput{Tags: " sky ", Sort: "date_asc"}).parseRead(); err != nil || isRecent || q.Sort != "date_asc" || q.Tag != "sky" {
 		t.Fatal("lost search options", err)
 	}
 	// recent 仅允许只读查询。
 	if _, _, _, err := (Input{QueryInput: QueryInput{Mode: "recent"}}).parse(); err == nil {
 		t.Fatal("expected error for mode=recent on image send tool")
 	}
-	if q, _, err := (QueryInput{Mode: "recent"}).parse(true); err != nil || q.Mode != "recent" {
-		t.Fatalf("expected recent allowed on read tool: %+v %v", q, err)
+	if _, isRecent, err := (QueryInput{Mode: "recent"}).parseRead(); err != nil || !isRecent {
+		t.Fatalf("expected recent allowed on read tool: recent=%v err=%v", isRecent, err)
 	}
 	// 参数冲突或 count 不匹配。
 	for _, bad := range []Input{

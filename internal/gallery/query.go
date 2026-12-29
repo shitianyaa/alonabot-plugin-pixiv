@@ -1,46 +1,36 @@
 package gallery
 
 import (
+	"cmp"
 	"context"
-	"crypto/rand"
 	"errors"
-	"maps"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/model"
+	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/provider"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/service"
 )
 
 const (
-	recentSessionLimit = 128
-	cursorLimit        = 128
-	cursorTTL          = 10 * time.Minute
-	statsBudget        = 3 * time.Second
-	statsConcurrency   = 3
+	statsBudget      = 3 * time.Second
+	statsConcurrency = 3
 )
 
-type cursorBinding struct {
-	session, user string
-	users         bool
-}
-
-type cursorState struct {
-	binding      cursorBinding
+type artworkCursor struct {
 	query        model.Query
 	includeStats bool
 	limit        int
 	page         service.BrowseCursor
 	buffer       []model.Work
-	word         string
-	users        []model.User
-	expires      time.Time
 }
 
-type recentEntry struct {
-	works []model.Work
-	at    time.Time
+type userCursor struct {
+	word  string
+	limit int
+	next  string
+	users []model.User
 }
 
 var errCursor = errors.New("查询游标已失效，请重新发起查询。")
@@ -67,89 +57,26 @@ type SessionContext struct {
 	Modes                 []model.Mode `json:"modes"`
 }
 
-func (g *Gallery) recordRecent(session string, works []model.Work) {
-	if session == "" || len(works) == 0 {
-		return
-	}
-	copied := copyWorks(works)
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.recent == nil {
-		g.recent = make(map[string]recentEntry)
-	}
-	if _, ok := g.recent[session]; !ok && len(g.recent) >= recentSessionLimit {
-		var oldest string
-		for k, v := range g.recent {
-			if oldest == "" || v.at.Before(g.recent[oldest].at) {
-				oldest = k
-			}
-		}
-		delete(g.recent, oldest)
-	}
-	g.recent[session] = recentEntry{copied, time.Now()}
-}
-
-func copyWorks(works []model.Work) []model.Work {
-	out := slices.Clone(works)
-	for i, w := range out {
-		out[i].Tags = slices.Clone(w.Tags)
-		if w.Stats != nil {
-			stats := *w.Stats
-			for _, v := range []**int{&stats.Likes, &stats.Bookmarks, &stats.Views} {
-				if *v != nil {
-					n := **v
-					*v = &n
-				}
-			}
-			out[i].Stats = &stats
-		}
-	}
-	return out
-}
-
 // RecentArtworks 返回指定会话最近一次确认送达的作品副本。
 func (g *Gallery) RecentArtworks(session string) []model.Work {
-	g.mu.Lock()
-	src := g.recent[session].works
-	g.mu.Unlock()
-	return copyWorks(src)
+	return g.recent.get(session)
 }
 
-func (g *Gallery) saveCursor(state cursorState) string {
-	now := time.Now()
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.cursors == nil {
-		g.cursors = make(map[string]*cursorState)
+// RecentArtworksPage 返回当前会话最近一次确认送达的作品，按当前会话规则重新过滤，可选补查热度。
+func (g *Gallery) RecentArtworksPage(c Conversation, limit int, includeStats bool) (ArtworkPage, error) {
+	cfg, err := g.Config.Resolve(c.Config())
+	if err != nil {
+		return ArtworkPage{}, err
 	}
-	maps.DeleteFunc(g.cursors, func(_ string, s *cursorState) bool { return !now.Before(s.expires) })
-	if len(g.cursors) >= cursorLimit {
-		for k := range g.cursors {
-			delete(g.cursors, k)
-			if len(g.cursors) < cursorLimit {
-				break
-			}
-		}
+	limit = clampLimit(limit)
+	records := slices.DeleteFunc(g.RecentArtworks(c.Session()), func(w model.Work) bool { return !cfg.Search.Allows(w) })
+	if len(records) > limit {
+		records = records[:limit]
 	}
-	token := rand.Text()
-	state.expires = now.Add(cursorTTL)
-	g.cursors[token] = &state
-	return token
-}
-
-func (g *Gallery) takeCursor(token string, binding cursorBinding) (*cursorState, bool) {
-	now := time.Now()
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	state, ok := g.cursors[token]
-	if !ok || !now.Before(state.expires) || state.binding != binding {
-		if ok && !now.Before(state.expires) {
-			delete(g.cursors, token)
-		}
-		return nil, false
+	if includeStats && len(records) > 0 {
+		g.enrichStats(c, records, cfg.Search.Preferred)
 	}
-	delete(g.cursors, token)
-	return state, true
+	return ArtworkPage{Source: "recent", Records: records}, nil
 }
 
 // ContextInfo 返回当前会话生效的规则快照与可用图源能力。
@@ -179,11 +106,11 @@ func (g *Gallery) SearchUsers(c Conversation, word, cursor string, limit int) ([
 	if err != nil {
 		return nil, "", err
 	}
-	binding := cursorBinding{c.Session(), c.User(), true}
-	state := &cursorState{binding: binding, word: word, limit: limit}
+	binding := cursorBinding{c.Session(), c.User()}
+	state := userCursor{word: word, limit: limit}
 	if cursor != "" {
 		var ok bool
-		state, ok = g.takeCursor(cursor, binding)
+		state, ok = g.userCursors.take(cursor, binding)
 		if !ok {
 			return nil, "", errCursor
 		}
@@ -193,22 +120,22 @@ func (g *Gallery) SearchUsers(c Conversation, word, cursor string, limit int) ([
 	if cfg.Search.Rejects(model.Query{Tag: state.word}) {
 		return nil, "", errors.New("画师关键词不符合当前内容安全要求。")
 	}
-	if len(state.users) == 0 && (cursor == "" || state.page.Next != "") {
-		users, next, err := g.Service.SearchUsers(c, state.word, state.page.Next, cfg.Search)
+	if len(state.users) == 0 && (cursor == "" || state.next != "") {
+		users, next, err := g.Service.SearchUsers(c, state.word, state.next, cfg.Search)
 		if err != nil {
 			return nil, "", err
 		}
-		if next == state.page.Next {
+		if next == state.next {
 			next = ""
 		}
-		state.users, state.page.Next = users, next
+		state.users, state.next = users, next
 	}
 	n := min(limit, len(state.users))
 	users := slices.Clone(state.users[:n])
 	state.users = slices.Clone(state.users[n:])
 	var next string
-	if len(state.users) > 0 || state.page.Next != "" {
-		next = g.saveCursor(*state)
+	if len(state.users) > 0 || state.next != "" {
+		next = g.userCursors.save(binding, state)
 	}
 	return users, next, nil
 }
@@ -222,34 +149,19 @@ func (g *Gallery) GetUser(c Conversation, userID string) (model.User, error) {
 	return g.Service.GetUser(c, userID, cfg.Search)
 }
 
-// SearchArtworks 执行只读作品查询（含 recent 会话最近发送反查），不发图、不占去重。
+// SearchArtworks 执行只读上游作品查询，不发图、不占去重。
 func (g *Gallery) SearchArtworks(c Conversation, q model.Query, limit int, cursor string, includeStats bool) (ArtworkPage, error) {
 	cfg, err := g.Config.Resolve(c.Config())
 	if err != nil {
 		return ArtworkPage{}, err
 	}
-	if limit < 1 {
-		limit = 5
-	}
-	if limit > 20 {
-		limit = 20
-	}
-	if q.Mode == "recent" {
-		records := slices.DeleteFunc(g.RecentArtworks(c.Session()), func(w model.Work) bool { return !cfg.Search.Allows(w) })
-		if len(records) > limit {
-			records = records[:limit]
-		}
-		if includeStats {
-			g.enrichStats(c, records)
-		}
-		return ArtworkPage{Source: "recent", Records: records}, nil
-	}
+	limit = clampLimit(limit)
 
-	binding := cursorBinding{c.Session(), c.User(), false}
-	var state *cursorState
+	binding := cursorBinding{c.Session(), c.User()}
+	var state artworkCursor
 	if cursor != "" {
 		var ok bool
-		state, ok = g.takeCursor(cursor, binding)
+		state, ok = g.artworkCursors.take(cursor, binding)
 		if !ok {
 			return ArtworkPage{}, errCursor
 		}
@@ -257,7 +169,7 @@ func (g *Gallery) SearchArtworks(c Conversation, q model.Query, limit int, curso
 		includeStats = state.includeStats
 		limit = state.limit
 	} else {
-		state = &cursorState{binding: binding, query: q, includeStats: includeStats, limit: limit}
+		state = artworkCursor{query: q, includeStats: includeStats, limit: limit}
 	}
 
 	if cursor != "" && cfg.Search.Rejects(q) {
@@ -276,24 +188,35 @@ func (g *Gallery) SearchArtworks(c Conversation, q model.Query, limit int, curso
 	state.buffer = slices.Clone(state.buffer[n:])
 	page := ArtworkPage{Source: string(state.page.Source), Sampled: state.page.Sampled, Records: records}
 	if len(state.buffer) > 0 || state.page.Next != "" {
-		page.NextCursor = g.saveCursor(*state)
+		page.NextCursor = g.artworkCursors.save(binding, state)
 	}
 	if includeStats && len(records) > 0 {
-		g.enrichStats(c, records)
+		g.enrichStats(c, records, cfg.Search.Preferred)
 	}
 	return page, nil
 }
 
-func (g *Gallery) enrichStats(ctx context.Context, records []model.Work) {
+func clampLimit(limit int) int {
+	if limit < 1 {
+		return 5
+	}
+	if limit > 20 {
+		return 20
+	}
+	return limit
+}
+
+func (g *Gallery) enrichStats(ctx context.Context, records []model.Work, preferred provider.ID) {
+	fetcher, ok := g.Service.StatsFetcher(preferred)
+	if !ok {
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, statsBudget)
 	defer cancel()
 	sem := make(chan struct{}, statsConcurrency)
 	var wg sync.WaitGroup
 	for i := range records {
-		if records[i].Stats != nil && records[i].Stats.Likes != nil && records[i].Stats.Bookmarks != nil && records[i].Stats.Views != nil {
-			continue
-		}
-		if records[i].PID == "" {
+		if records[i].PID == "" || !fetcher.NeedsStats(records[i].Stats) {
 			continue
 		}
 		wg.Add(1)
@@ -305,24 +228,16 @@ func (g *Gallery) enrichStats(ctx context.Context, records []model.Work) {
 			case <-ctx.Done():
 				return
 			}
-			stats, err := g.Service.FetchStats(ctx, records[idx].PID, statsBudget)
+			stats, err := fetcher.FetchStats(ctx, records[idx].PID)
 			if err != nil {
 				return
 			}
-			merged := model.Stats{}
-			if records[idx].Stats != nil {
-				merged = *records[idx].Stats
+			if known := records[idx].Stats; known != nil {
+				stats.Likes = cmp.Or(known.Likes, stats.Likes)
+				stats.Bookmarks = cmp.Or(known.Bookmarks, stats.Bookmarks)
+				stats.Views = cmp.Or(known.Views, stats.Views)
 			}
-			if merged.Likes == nil {
-				merged.Likes = stats.Likes
-			}
-			if merged.Bookmarks == nil {
-				merged.Bookmarks = stats.Bookmarks
-			}
-			if merged.Views == nil {
-				merged.Views = stats.Views
-			}
-			records[idx].Stats = &merged
+			records[idx].Stats = &stats
 		}(i)
 	}
 	wg.Wait()
