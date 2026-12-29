@@ -2,7 +2,28 @@ name: Release
 
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish_mode:
+        description: 输出方式（artifact 仅上传产物，prerelease 发预发布，release 发正式版）
+        type: choice
+        default: artifact
+        options:
+          - artifact
+          - prerelease
+          - release
+      targets:
+        description: 构建平台（仅 artifact 模式支持单平台，发 Release 固定五平台）
+        type: choice
+        default: all
+        options:
+          - all
+          - linux/amd64
+          - linux/arm64
+          - windows/amd64
+          - darwin/amd64
+          - darwin/arm64
 
 permissions:
   contents: read
@@ -12,55 +33,237 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  ci:
-    uses: ./.github/workflows/ci.yml
-
   release:
     if: github.repository == 'shitianyaa/alonabot-plugin-pixiv'
-    needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: write
-    env:
-      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: 核对版本并提取更新日志
+      - name: 确定构建与发布模式
+        id: plan
         shell: bash
-        run: |
-          set -euo pipefail
-          version=$(awk '$1 == "version:" {print $2}' plugin.yaml)
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "$TAG" != "v$version" ]]; then
-            echo "::error::Tag $TAG 与 plugin.yaml 版本 $version 不匹配，或不是正式版本"
-            exit 1
-          fi
-          awk -v tag="$TAG" '
-            /^## / { selected = ($0 == "## " tag); next }
-            selected { print }
-          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
-            echo "::error::CHANGELOG.md 缺少 $TAG 的更新内容"
-            exit 1
-          fi
-      - uses: AlonaBot/AlonaBot/.github/actions/go-environment@34c2e5f8a794ceda8f18843cfff898d57f505f8c
-      - uses: AlonaBot/AlonaBot/.github/actions/prepare-sdk-cli@34c2e5f8a794ceda8f18843cfff898d57f505f8c
-      - name: 核对插件来源和声明
-        run: |
-          grep -Fx "source: github.com/$GITHUB_REPOSITORY" plugin.yaml
-          alonabot check .
-      - uses: AlonaBot/AlonaBot/.github/actions/package-component@34c2e5f8a794ceda8f18843cfff898d57f505f8c
-        with:
-          out: release-assets
-      - uses: AlonaBot/AlonaBot/.github/actions/verify-component@34c2e5f8a794ceda8f18843cfff898d57f505f8c
-        with:
-          out: release-assets
-      - name: 上传全部安装包后发布
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PUBLISH_MODE: ${{ inputs.publish_mode }}
+          INPUT_TARGETS: ${{ inputs.targets }}
         run: |
-          gh release create "$TAG" --verify-tag --draft --title "画境拾珍 $TAG" \
-            --notes-file "$RUNNER_TEMP/notes.md" release-assets/*.tar.gz
-          gh release edit "$TAG" --draft=false --latest
+          set -euo pipefail
+          id=$(awk '$1 == "id:" {print $2}' plugin.yaml)
+          version=$(awk '$1 == "version:" {print $2}' plugin.yaml)
+          if [[ -z "$id" || ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::plugin.yaml 缺少合法的 id 或正式版本号 X.Y.Z（当前：$version）"
+            exit 1
+          fi
+
+          short_sha="${GITHUB_SHA::7}"
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            mode="release"
+            targets_input="all"
+          else
+            mode="$INPUT_PUBLISH_MODE"
+            targets_input="$INPUT_TARGETS"
+            if [[ "$mode" != "artifact" && "$targets_input" != "all" ]]; then
+              echo "::notice::发布模式固定构建全部 5 个平台，已自动覆盖 targets=all"
+              targets_input="all"
+            fi
+          fi
+
+          if [[ "$mode" == "release" ]]; then
+            release_tag="v$version"
+            if gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              if [[ "$EVENT_NAME" == "push" ]]; then
+                echo "should_build=false" >> "$GITHUB_OUTPUT"
+                echo "版本 \`$release_tag\` 已发布，本次合入未升版本号，已自动跳过构建与发布。" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+              echo "::error::Release $release_tag 已存在，请先更新 plugin.yaml 版本号"
+              exit 1
+            fi
+            awk -v tag="$release_tag" '
+              /^## / { selected = ($0 == "## " tag); next }
+              selected { print }
+            ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+            if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+              echo "::error::CHANGELOG.md 缺少 $release_tag 的更新内容"
+              exit 1
+            fi
+          elif [[ "$mode" == "prerelease" ]]; then
+            release_tag="v${version}-dev.${short_sha}"
+            if gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "::error::Pre-release $release_tag 已存在"
+              exit 1
+            fi
+          else
+            release_tag="v${version}-${short_sha}"
+          fi
+
+          if [[ "$targets_input" == "all" ]]; then
+            target_list="linux/amd64 linux/arm64 windows/amd64 darwin/amd64 darwin/arm64"
+          else
+            target_list="$targets_input"
+          fi
+
+          {
+            echo "should_build=true"
+            echo "mode=$mode"
+            echo "id=$id"
+            echo "version=$version"
+            echo "tag=v$version"
+            echo "release_tag=$release_tag"
+            echo "short_sha=$short_sha"
+            echo "targets_input=$targets_input"
+            echo "targets=$target_list"
+          } >> "$GITHUB_OUTPUT"
+      - uses: AlonaBot/AlonaBot/.github/actions/go-environment@34c2e5f8a794ceda8f18843cfff898d57f505f8c
+        if: steps.plan.outputs.should_build == 'true'
+      - uses: AlonaBot/AlonaBot/.github/actions/prepare-sdk-cli@34c2e5f8a794ceda8f18843cfff898d57f505f8c
+        if: steps.plan.outputs.should_build == 'true'
+      - name: 核对插件清单
+        if: steps.plan.outputs.should_build == 'true'
+        run: alonabot check .
+      - uses: AlonaBot/AlonaBot/.github/actions/package-component@34c2e5f8a794ceda8f18843cfff898d57f505f8c
+        if: steps.plan.outputs.should_build == 'true'
+        with:
+          out: release-assets
+          targets: ${{ steps.plan.outputs.targets }}
+      - name: 验证五平台发行包并启动 Core 激活测试
+        if: steps.plan.outputs.should_build == 'true' && steps.plan.outputs.targets_input == 'all'
+        uses: AlonaBot/AlonaBot/.github/actions/verify-component@34c2e5f8a794ceda8f18843cfff898d57f505f8c
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+        with:
+          out: release-assets
+      - name: 验证单平台发行包结构
+        if: steps.plan.outputs.should_build == 'true' && steps.plan.outputs.targets_input != 'all'
+        shell: bash
+        env:
+          TARGET: ${{ steps.plan.outputs.targets_input }}
+          PLUGIN_ID: ${{ steps.plan.outputs.id }}
+          PLUGIN_VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          target_slug="${TARGET//\//-}"
+          archive="release-assets/${PLUGIN_ID}-${PLUGIN_VERSION}-${target_slug}.tar.gz"
+          test -f "$archive"
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          tar -xzf "$archive" -C "$work"
+          binary=component
+          if [[ "$target_slug" == windows-* ]]; then
+            binary=component.exe
+          else
+            test -x "$work/$binary"
+          fi
+          for field in "id: $PLUGIN_ID" "version: $PLUGIN_VERSION" "entrypoint: $binary" "os: ${TARGET%/*}" "arch: ${TARGET#*/}"; do
+            grep -Fx "$field" "$work/plugin.yaml"
+          done
+          go version -m "$work/$binary" > "$work/build.txt"
+          grep -F "GOOS=${TARGET%/*}" "$work/build.txt"
+          grep -F "GOARCH=${TARGET#*/}" "$work/build.txt"
+      - name: 生成校验和与构建摘要
+        if: steps.plan.outputs.should_build == 'true'
+        shell: bash
+        env:
+          MODE: ${{ steps.plan.outputs.mode }}
+          RELEASE_TAG: ${{ steps.plan.outputs.release_tag }}
+          SHORT_SHA: ${{ steps.plan.outputs.short_sha }}
+          TARGETS_INPUT: ${{ steps.plan.outputs.targets_input }}
+        run: |
+          set -euo pipefail
+          (cd release-assets && sha256sum *.tar.gz > SHA256SUMS.txt)
+          {
+            echo "## 发行包构建完成"
+            echo ""
+            echo "- 模式：\`${MODE}\`"
+            echo "- 标签：\`${RELEASE_TAG}\`（提交 \`${SHORT_SHA}\`）"
+            echo "- 平台：\`${TARGETS_INPUT}\`"
+            echo ""
+            echo "### SHA256"
+            echo '```text'
+            cat release-assets/SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: 上传 linux-amd64 产物
+        if: steps.plan.outputs.should_build == 'true' && steps.plan.outputs.mode == 'artifact'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.plan.outputs.id }}-v${{ steps.plan.outputs.version }}-linux-amd64
+          path: release-assets/*-linux-amd64.tar.gz
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: ignore
+      - name: 上传 linux-arm64 产物
+        if: steps.plan.outputs.should_build == 'true' && steps.plan.outputs.mode == 'artifact'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.plan.outputs.id }}-v${{ steps.plan.outputs.version }}-linux-arm64
+          path: release-assets/*-linux-arm64.tar.gz
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: ignore
+      - name: 上传 windows-amd64 产物
+        if: steps.plan.outputs.should_build == 'true' && steps.plan.outputs.mode == 'artifact'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.plan.outputs.id }}-v${{ steps.plan.outputs.version }}-windows-amd64
+          path: release-assets/*-windows-amd64.tar.gz
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: ignore
+      - name: 上传 darwin-amd64 产物
+        if: steps.plan.outputs.should_build == 'true' && steps.plan.outputs.mode == 'artifact'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.plan.outputs.id }}-v${{ steps.plan.outputs.version }}-darwin-amd64
+          path: release-assets/*-darwin-amd64.tar.gz
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: ignore
+      - name: 上传 darwin-arm64 产物
+        if: steps.plan.outputs.should_build == 'true' && steps.plan.outputs.mode == 'artifact'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.plan.outputs.id }}-v${{ steps.plan.outputs.version }}-darwin-arm64
+          path: release-assets/*-darwin-arm64.tar.gz
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: ignore
+      - name: 上传全部安装包并发布 Release
+        if: steps.plan.outputs.should_build == 'true' && steps.plan.outputs.mode != 'artifact'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ steps.plan.outputs.mode }}
+          RELEASE_TAG: ${{ steps.plan.outputs.release_tag }}
+          PLUGIN_VERSION: ${{ steps.plan.outputs.version }}
+          SHORT_SHA: ${{ steps.plan.outputs.short_sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$MODE" == "prerelease" ]]; then
+            {
+              echo "手动触发构建的预发布发行包（版本 \`v${PLUGIN_VERSION}\`，提交 \`${SHORT_SHA}\`）。"
+              echo ""
+              echo "### SHA256"
+              echo '```text'
+              cat release-assets/SHA256SUMS.txt
+              echo '```'
+            } > "$RUNNER_TEMP/notes.md"
+          fi
+          gh release create "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --draft \
+            --title "画境拾珍 $RELEASE_TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            release-assets/*.tar.gz release-assets/SHA256SUMS.txt
+          if [[ "$MODE" == "prerelease" ]]; then
+            release_url=$(gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false)
+          else
+            release_url=$(gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest)
+          fi
+          echo "已发布 Release：$release_url" >> "$GITHUB_STEP_SUMMARY"
