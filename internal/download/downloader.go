@@ -26,7 +26,8 @@ const imageUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/53
 // Downloader 下载作品图片，可以并发使用。
 type Downloader struct {
 	HTTP    *http.Client
-	Mirrors []url.URL // 反代源地址，由 Origins 校验。按顺序尝试，最后使用原地址。
+	Mirrors []url.URL     // 反代源地址，由 Origins 校验。按顺序尝试，最后使用原地址。
+	TempDir func() string // 返回临时图片目录；为空或返回空串时使用系统临时目录，目录不存在时自动创建。
 }
 
 // Options 描述单次下载的超时、大小限制与可选行为。
@@ -158,9 +159,9 @@ func (s *Downloader) tryImage(ctx context.Context, address, referer string, w mo
 			"pid", w.PID, "page", w.Page, "host", host, "mime", mime, "content_type", resp.Header.Get("Content-Type"))
 		return Picture{}, errBadImage
 	}
-	f, err := os.CreateTemp("", "pixiv-*")
+	f, dir, err := s.createTemp()
 	if err != nil {
-		slog.Warn("Failed to create temporary image file", "pid", w.PID, "page", w.Page, "error", err)
+		slog.Warn("Failed to create temporary image file", "pid", w.PID, "page", w.Page, "dir", dir, "error", err)
 		return Picture{}, errBadImage
 	}
 	pic := Picture{Work: w, Path: f.Name(), MIME: mime}
@@ -201,6 +202,21 @@ func (s *Downloader) tryImage(ctx context.Context, address, referer string, w mo
 		"pid", w.PID, "page", w.Page, "host", host, "mime", mime,
 		"bytes", totalBytes, "width", width, "height", height, "elapsed_ms", time.Since(start).Milliseconds())
 	return pic, nil
+}
+
+func (s *Downloader) createTemp() (*os.File, string, error) {
+	dir := ""
+	if s.TempDir != nil {
+		dir = s.TempDir()
+	}
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, dir, err
+	}
+	f, err := os.CreateTemp(dir, "pixiv-*")
+	return f, dir, err
 }
 
 func readImageSize(path, mime string) (int, int, bool) {

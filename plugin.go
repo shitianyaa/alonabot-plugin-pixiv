@@ -8,7 +8,10 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/component"
@@ -37,6 +40,7 @@ func buildPlugin(start func(config.Connection) (*service.Service, func(), error)
 	p := sdk.NewPlugin(component.FromFS(files))
 	g := &gallery.Gallery{}
 	var closeClients func()
+	var tempDir atomic.Pointer[string]
 	p.OnStart(func(context.Context) error {
 		cfg := p.Config()
 		global, err := config.ReadGlobal(cfg)
@@ -53,6 +57,14 @@ func buildPlugin(start func(config.Connection) (*service.Service, func(), error)
 				"mirrors", len(conn.Mirrors), "has_pixiv_token", conn.PixivToken != "", "error", err)
 			return err
 		}
+		if g.Service != nil && g.Service.Downloader.TempDir == nil {
+			g.Service.Downloader.TempDir = func() string {
+				if dir := tempDir.Load(); dir != nil {
+					return *dir
+				}
+				return ""
+			}
+		}
 		slog.Info("Pixiv plugin started",
 			"preferred_source", cfg.String("preferred_image_source"),
 			"proxy_enabled", conn.ProxyEnabled,
@@ -62,6 +74,16 @@ func buildPlugin(start func(config.Connection) (*service.Service, func(), error)
 			"request_timeout_sec", cfg.Int("request_timeout"),
 			"max_image_mb", cfg.Int("max_image_mb"))
 		return nil
+	})
+	p.OnActivated(func(ctx context.Context) {
+		dir := filepath.Join(component.DataDir(ctx), "tmp")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			slog.Warn("Failed to prepare plugin temporary directory", "dir", dir, "error", err)
+			return
+		}
+		cleanTempDir(dir)
+		tempDir.Store(&dir)
+		slog.Debug("Prepared plugin temporary directory", "dir", dir)
 	})
 	p.OnStop(func(context.Context) error {
 		if closeClients != nil {
@@ -74,6 +96,19 @@ func buildPlugin(start func(config.Connection) (*service.Service, func(), error)
 	agent.Register(p, g)
 	share.Register(p, g)
 	return p
+}
+
+// cleanTempDir 清理上次异常退出可能残留的临时图片文件。
+func cleanTempDir(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasPrefix(entry.Name(), "pixiv-") {
+			_ = os.Remove(filepath.Join(dir, entry.Name()))
+		}
+	}
 }
 
 // newService 按连接配置创建全部图源和下载器。新增图源时在 Sources 中加入一项。

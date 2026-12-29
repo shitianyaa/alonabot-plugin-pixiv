@@ -9,6 +9,7 @@ import (
 	"image/jpeg"
 	"net/http"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -94,7 +95,7 @@ func TestDownloadLimitsAndMirrors(t *testing.T) {
 }
 
 func TestImageHeadersAndCleanup(t *testing.T) {
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "missing-tmp")
 	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
 		t.Setenv(key, dir)
 	}
@@ -146,6 +147,20 @@ func TestImageHeadersAndCleanup(t *testing.T) {
 	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
 		t.Fatal("temporary files", files, err)
 	}
+	customDir := filepath.Join(t.TempDir(), "plugin-data", "tmp")
+	d := download.Downloader{
+		HTTP:    &http.Client{Transport: testutil.Transport(func(*http.Request) *http.Response { return testutil.Response(200, testutil.Fixture(t)) })},
+		TempDir: func() string { return customDir },
+	}
+	pic, err := d.Download(t.Context(), testutil.Works(1).Works[0], from, download.Options{Timeout: time.Second})
+	if err != nil {
+		t.Fatal("custom temp dir download failed:", err)
+	}
+	if filepath.Dir(pic.Path) != customDir {
+		pic.Remove()
+		t.Fatalf("expected file in %q, got %q", customDir, pic.Path)
+	}
+	pic.Remove()
 }
 
 func TestDownloadBoundaries(t *testing.T) {
