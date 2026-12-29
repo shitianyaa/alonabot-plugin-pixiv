@@ -2,6 +2,6 @@ id: alonabot-plugin-pixiv
 name: 画境拾珍
 author: Sham1k0
 description: 通过 /p 搜图、/pd 取指定作品、/pa 查画师，支持 Pixiv 与 Lolicon 双图源及 Agent 榜单和关联推荐。
-version: 0.2.0
+version: 0.2.1
 source: github.com/shitianyaa/alonabot-plugin-pixiv
 role: plugin
