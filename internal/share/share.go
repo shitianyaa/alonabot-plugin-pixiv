@@ -28,7 +28,7 @@ func Register(p *sdk.Plugin, g *gallery.Gallery) {
 	})
 }
 
-// get 按调用方所在会话的规则取一张图。它不排队、不收费，也不影响会话的去重记录。
+// get 按调用方所在会话的规则取一张图。它不排队，也不影响会话的去重记录。
 func get(c *sdk.RPCContext, g *gallery.Gallery, in artwork.Request) (artwork.Response, error) {
 	cfg, err := g.Config.Resolve(c.Config())
 	if err != nil {

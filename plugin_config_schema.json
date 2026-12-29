@@ -7,13 +7,13 @@
       "Lolicon",
       "Pixiv"
     ],
-    "hint": "/p 优先使用此图源。未配置 Token 时，指定作品和全年龄榜单会自动走 Pixiv 公开接口。"
+    "hint": "/p 优先使用此图源。未配置 Token 时，/pd 指定作品和 Agent 全年龄榜单会自动走 Pixiv 公开接口。"
   },
   "pixiv_refresh_token": {
     "type": "string",
     "description": "Pixiv 刷新令牌",
     "secret": true,
-    "hint": "填写 Refresh Token 可解锁 Pixiv 搜图、画师、关联和 R18 作品。留空时仍可用 Lolicon 搜图及 Pixiv 公开作品/榜单。"
+    "hint": "填写 Refresh Token 可解锁 Pixiv 搜图、画师、关联和 Pixiv R18 作品（须同时开启成人分级）。留空时仍可用 Lolicon 搜图及 Pixiv 公开作品/榜单。"
   },
   "image_quality": {
     "type": "string",
@@ -25,7 +25,7 @@
       "medium"
     ],
     "profile": true,
-    "hint": "选择原图且开启自动降档时，超过大小上限会改用大图重试一次。",
+    "hint": "选择原图且开启自动降档时，超过大小上限且有大图地址时会降档一次。匿名榜单仅提供大图和中图。",
     "labels": [
       "原图",
       "大图",
@@ -40,7 +40,7 @@
     "condition": {
       "image_quality": "original"
     },
-    "hint": "所选画质为原图且文件超过大小上限时，自动改用大图重试一次。"
+    "hint": "所选画质为原图且文件超过大小上限或下载失败，且有大图地址时，自动改用大图重试一次。"
   },
   "max_count": {
     "type": "int",
@@ -72,7 +72,7 @@
     "hint": "在图片后附上标题、作品 ID 和多页作品的页码。",
     "example": [
       {
-        "input": "/p 152606185",
+        "input": "/pd 152606185",
         "reply": [
           {
             "image": "examples/hoshino.jpg",
@@ -87,7 +87,7 @@
         }
       },
       {
-        "input": "/p 152606185",
+        "input": "/pd 152606185",
         "reply": [
           {
             "image": "examples/hoshino.jpg",
@@ -111,13 +111,6 @@
     },
     "hint": "设为 0 时关闭冷却。"
   },
-  "image_price": {
-    "type": "int",
-    "description": "每张图片的价格",
-    "default": 20,
-    "hint": "启用钱包插件后生效，设为 0 时免费。",
-    "obvious_hint": true
-  },
   "exclude_ai": {
     "type": "bool",
     "description": "排除标记为 AI 生成的作品",
@@ -136,7 +129,7 @@
     "description": "允许混合成人分级作品",
     "default": false,
     "profile": true,
-    "hint": "默认仅发送全年龄作品。分级未知或标记为 R18G 的作品始终跳过。"
+    "hint": "同时控制两个图源，默认仅发送全年龄作品。Pixiv 匿名访问仅限全年龄。分级未知或标记为 R18G 的作品始终跳过。"
   },
   "keyword_match_mode": {
     "type": "string",

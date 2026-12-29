@@ -4,7 +4,6 @@
 artwork:
 internal/model:
 internal/network:
-internal/billing:
 internal/provider: internal/model
 internal/filter: internal/model
 
@@ -13,9 +12,12 @@ internal/provider/lolicon: internal/model internal/network internal/provider
 internal/provider/pixiv: internal/model internal/network internal/provider
 
 # 取图流程不认识具体图源
-internal/download: internal/model internal/provider
+internal/download: internal/model internal/network internal/provider
 internal/service: internal/download internal/filter internal/model internal/provider
 internal/delivery: internal/download internal/model
+internal/config: internal/filter internal/provider internal/service
+internal/gallery: internal/config internal/delivery internal/model internal/service
+internal/share: artwork internal/download internal/gallery internal/model internal/provider internal/service
 
 # 入口通过 gallery 取图，入口之间互不引用
 internal/command: internal/gallery internal/model

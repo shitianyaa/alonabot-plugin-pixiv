@@ -68,7 +68,7 @@ func (c Client) Fetch(ctx context.Context, q model.Query, _ string) (model.Batch
 2. 想让管理员选为首选图源时，在 `plugin_config_schema.json` 的 `preferred_image_source` 增加选项。选项的小写形式要与 `Traits.ID` 相同。
 3. 在 `scripts/layers.txt` 写明它允许引用的包。
 
-过滤、去重、下载、收费和发送都会自动支持新图源。需要注意：
+过滤、去重、下载和发送都会自动支持新图源。需要注意：
 
 - 上游没有提供分级时 `Rating` 填 `-1`，这样的作品不会发送。
 - 结果有固定顺序、需要翻页时把 `Traits.Paged` 设为 `true`，并在 `Batch.Next` 返回下一页的游标，没有更多时留空。
@@ -95,7 +95,7 @@ func parseScenery(args []string) (parsedCommand, bool) {
 }
 ```
 
-冷却、收费、去重和发送不需要另外处理。解析失败时会自动回复用法。同步更新 README 和 [指令与配置](usage.md)。
+冷却、去重和发送不需要另外处理。解析失败时会自动回复用法。同步更新 README 和 [指令与配置](usage.md)。
 
 不通过查询取图的功能（例如收藏夹）放进自己的 `internal/<功能>/` 包，提供 `Register(p, g)`，再在 `plugin.go` 调用。
 
@@ -105,7 +105,7 @@ func parseScenery(args []string) (parsedCommand, bool) {
 
 1. 在 `internal/model/model.go` 增加 `Mode` 常量和 `Query` 字段。
 2. 在支持它的图源中，把常量加入 `Traits.Modes`，并在 `Fetch` 中处理。不支持的图源不用修改，也不会被选中。
-3. 增加使用它的指令。想让 Agent 也能使用时，在 `internal/agent/agent.go` 的 `Input` 增加字段。
+3. 增加使用它的指令。想让 Agent 也能使用时，在 `internal/agent/agent.go` 的 `QueryInput` 增加字段。
 
 ## 新增过滤规则或会话配置
 

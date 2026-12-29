@@ -4,6 +4,7 @@ package pixiv
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -28,9 +29,10 @@ type Client struct {
 	HTTP    *http.Client
 	Refresh string // 刷新令牌，为空时降级为公开 Web 接口（仅全年龄指定作品和榜单）。
 
-	mu     sync.Mutex // 保护下面的字段，并避免同时更新令牌。
-	access string
-	expiry time.Time
+	mu         sync.Mutex // 保护下面的字段，并避免同时更新令牌。
+	refreshing chan struct{}
+	access     string
+	expiry     time.Time
 }
 
 // Traits 声明 Pixiv 的能力。有刷新令牌时开放全部模式，无令牌时仅开放可匿名访问的指定作品和榜单。
@@ -69,10 +71,12 @@ func (c *Client) get(ctx context.Context, endpoint string, dst any) error {
 		req.Header.Set("Accept-Language", "zh-CN")
 		resp, err := c.HTTP.Do(req)
 		if err != nil {
+			slog.Warn("Pixiv App API request failed", "path", req.URL.Path, "reason", network.SafeError(err))
 			return provider.ErrAPI
 		}
 		if resp.StatusCode == 401 {
 			resp.Body.Close()
+			slog.Info("Pixiv access token rejected, refreshing", "path", req.URL.Path)
 			rejected = t
 			continue
 		}
@@ -81,6 +85,7 @@ func (c *Client) get(ctx context.Context, endpoint string, dst any) error {
 		}
 		return nil
 	}
+	slog.Warn("Pixiv App API authentication failed after token refresh")
 	return provider.ErrAuth
 }
 
@@ -98,48 +103,79 @@ func continuation(raw, path string) string {
 
 func continuationFor(raw, expectedPath, path string) string {
 	u, e := url.Parse(raw)
-	if e != nil || u.Scheme != "https" || u.Host != "app-api.pixiv.net" || u.User != nil || u.Path != expectedPath || u.Fragment != "" {
+	if e != nil || u.Scheme != "https" || u.Host != "app-api.pixiv.net" || u.User != nil || u.EscapedPath() != expectedPath || u.Fragment != "" {
 		return ""
 	}
+	values, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return ""
+	}
+	return pageParams(values, path).Encode()
+}
+
+// pageParams 只保留所属接口的翻页字段。请求与响应使用相同的字段规则。
+func pageParams(values url.Values, path string) url.Values {
 	out := url.Values{}
-	for k, vs := range u.Query() {
-		if k == "offset" {
+	for k, vs := range values {
+		recommended := path == "illust/recommended"
+		switch {
+		case k == "offset":
 			if len(vs) != 1 {
-				return ""
+				return nil
 			}
 			n, err := strconv.ParseUint(vs[0], 10, 32)
 			if err != nil {
-				return ""
+				return nil
 			}
 			out.Set(k, strconv.FormatUint(n, 10))
-		} else if path == "illust/recommended" {
-			for _, v := range vs {
-				switch {
-				case arrayKey.MatchString(k), k == "max_bookmark_id_for_recommend", k == "min_bookmark_id_for_recent_illust":
-					if _, err := strconv.ParseUint(v, 10, 64); err != nil {
-						return ""
-					}
-					out.Add(k, v)
-				case k == "include_ranking_label", k == "include_ranking_illusts", k == "include_privacy_policy":
-					if v == "true" || v == "false" || v == "1" || v == "0" {
-						out.Set(k, v)
-					}
-				}
+		case recommended && (k == "include_ranking_label" || k == "include_ranking_illusts" || k == "include_privacy_policy"):
+			if len(vs) != 1 {
+				return nil
 			}
-		} else if path == "illust/related" && relatedArrayKey.MatchString(k) {
+			switch vs[0] {
+			case "true", "false", "1", "0":
+				out.Set(k, vs[0])
+			default:
+				return nil
+			}
+		case recommended && (k == "max_bookmark_id_for_recommend" || k == "min_bookmark_id_for_recent_illust"):
+			if len(vs) != 1 {
+				return nil
+			}
+			fallthrough
+		case recommended && arrayKey.MatchString(k), path == "illust/related" && relatedArrayKey.MatchString(k):
 			for _, v := range vs {
 				if _, err := strconv.ParseUint(v, 10, 64); err != nil {
-					return ""
+					return nil
 				}
 				out.Add(k, v)
 			}
 		}
 	}
-	return out.Encode()
+	return out
+}
+
+// applyCursor 拒绝带有查询条件、错误字段或无效数值的游标。
+func applyCursor(params url.Values, cursor, path string) error {
+	if cursor == "" {
+		return nil
+	}
+	values, err := url.ParseQuery(cursor)
+	allowed := pageParams(values, path)
+	if err != nil || len(allowed) == 0 || len(allowed) != len(values) {
+		return provider.ErrAPI
+	}
+	for k, v := range allowed {
+		params[k] = v
+	}
+	return nil
 }
 
 // Fetch 按 q.Mode 请求作品。无刷新令牌时仅对指定作品与榜单降级为公开 Web 接口。
 func (c *Client) Fetch(ctx context.Context, q model.Query, cursor string) (model.Batch, error) {
+	if q.Mode == model.Artwork && cursor != "" {
+		return model.Batch{}, provider.ErrAPI
+	}
 	if c.Refresh == "" {
 		switch q.Mode {
 		case model.Artwork:
@@ -175,9 +211,9 @@ func (c *Client) Fetch(ctx context.Context, q model.Query, cursor string) (model
 		expectedPrefix = "/v2/"
 		path = "illust/related"
 		params.Set("illust_id", q.PID)
-	case q.Mode == model.Recommended || q.Tag == "":
+	case q.Mode == model.Recommended || q.Mode == model.Search && q.Tag == "":
 		params.Set("content_type", "illust")
-	default:
+	case q.Mode == model.Search:
 		path = "search/illust"
 		params.Set("word", q.Tag)
 		target := q.SearchTarget
@@ -196,15 +232,11 @@ func (c *Client) Fetch(ctx context.Context, q model.Query, cursor string) (model
 		if q.EndDate != "" {
 			params.Set("end_date", q.EndDate)
 		}
+	default:
+		return b, provider.ErrAPI
 	}
-	if cursor != "" {
-		values, err := url.ParseQuery(cursor)
-		if err != nil {
-			return b, provider.ErrAPI
-		}
-		for k, vals := range values {
-			params[k] = vals
-		}
+	if err := applyCursor(params, cursor, path); err != nil {
+		return b, err
 	}
 	var data struct {
 		Illust  work
@@ -220,6 +252,24 @@ func (c *Client) Fetch(ctx context.Context, q model.Query, cursor string) (model
 			return b, provider.ErrPage
 		}
 		b.Works = []model.Work{x}
+		// 详情已经包含所有页的地址，画师查询无需再逐页请求。
+		if q.PreferSameArtworkPages {
+			for i := range data.Illust.Pages {
+				if i+1 == x.Page || x.Pages > 0 && i >= x.Pages {
+					continue
+				}
+				other := x
+				other.Page = i + 1
+				other.Width, other.Height = 0, 0
+				if i == 0 {
+					other.Width, other.Height = data.Illust.Width, data.Illust.Height
+				}
+				setQuality(&other, data.Illust.Pages[i].Images, q.Quality)
+				if other.URL != "" {
+					b.Works = append(b.Works, other)
+				}
+			}
+		}
 	} else {
 		if data.Illusts == nil {
 			return b, provider.ErrAPI
@@ -238,14 +288,8 @@ func (c *Client) SearchUsers(ctx context.Context, word, cursor string) ([]model.
 		return nil, "", provider.ErrAuthRequired
 	}
 	params := url.Values{"word": {word}, "filter": {"for_ios"}}
-	if cursor != "" {
-		values, err := url.ParseQuery(cursor)
-		if err != nil {
-			return nil, "", provider.ErrAPI
-		}
-		for k, vals := range values {
-			params[k] = vals
-		}
+	if err := applyCursor(params, cursor, "search/user"); err != nil {
+		return nil, "", err
 	}
 	var data struct {
 		UserPreviews []struct {

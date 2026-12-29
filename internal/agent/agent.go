@@ -1,10 +1,13 @@
-// Package agent 为 Agent 提供取图与只读查询工具，规则和收费与聊天指令一致。
+// Package agent 为 Agent 提供取图与只读查询工具，与聊天指令共用内容规则。
 package agent
 
 import (
 	"cmp"
+	"log/slog"
 	"math"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -17,7 +20,7 @@ import (
 
 const imageDescription = "查找 Pixiv/Lolicon 插画并直接发到当前会话。只在用户明确要图时调用。" +
 	"mode=auto 按配置图源顺序（默认）；search 搜索；recommended 推荐；ranking 榜单；author 画师作品（可搭配 seed_artwork 优先发同作品其他页）；related 关联作品；artwork 指定作品（可用 targets 一次指定多张）。" +
-	"调用返回时图片已经发到会话，不要重复发送。余额不足、并发冲突或实际张数少于请求时停止说明，不要再次调用。"
+	"仅 sent 已确认送达，uncertain 状态未知，均勿重发。partial=true 时说明未完整送达的情况，不要再次调用。还需要文字回复时传 continue_reply=true。"
 
 // TargetInput 描述单个指定作品页。
 type TargetInput struct {
@@ -35,7 +38,7 @@ type QueryInput struct {
 	EndDate                string        `json:"end_date,omitempty" jsonschema:"仅 search：结束日期 YYYY-MM-DD"`
 	ArtworkID              string        `json:"artwork_id,omitempty" jsonschema:"Pixiv 作品 ID 或链接"`
 	Page                   int           `json:"page,omitempty" jsonschema:"作品的页码，从 1 开始"`
-	Targets                []TargetInput `json:"targets,omitempty" jsonschema:"仅 artwork：按顺序指定 1 至 20 个作品页"`
+	Targets                []TargetInput `json:"targets,omitempty" jsonschema:"仅发图工具 artwork：按顺序指定 1 至 20 个作品页"`
 	Ranking                string        `json:"ranking,omitempty" jsonschema:"仅 ranking：day、week、month、week_rookie、week_original、day_male 或 day_female"`
 	Date                   string        `json:"date,omitempty" jsonschema:"仅 ranking：指定榜单日期 YYYY-MM-DD"`
 	UserID                 string        `json:"user_id,omitempty" jsonschema:"仅 author：Pixiv 画师 ID 或主页链接"`
@@ -53,12 +56,13 @@ type QueryInput struct {
 // Input 是 get_pixiv_image 的参数。
 type Input struct {
 	QueryInput
-	Count      int     `json:"count,omitempty" jsonschema:"图片张数，默认 1，最多 20"`
-	SendMode   string  `json:"send_mode,omitempty" jsonschema:"发送方式：single（默认逐张直发）、forward（合并转发）或 auto（按配置阈值）"`
-	MaxSizeMiB float64 `json:"max_size_mib,omitempty" jsonschema:"本次单图大小上限（MiB），只能收紧不能放宽"`
+	ContinueReply bool    `json:"continue_reply,omitempty" jsonschema:"发图后还需要模型继续回复时设为 true"`
+	Count         int     `json:"count,omitempty" jsonschema:"图片张数，默认 1，最多 20"`
+	SendMode      string  `json:"send_mode,omitempty" jsonschema:"发送方式：single（默认逐张直发）、forward（合并转发）或 auto（按配置阈值）"`
+	MaxSizeMiB    float64 `json:"max_size_mib,omitempty" jsonschema:"本次单图大小上限（MiB），只能收紧不能放宽"`
 }
 
-// Artwork 是确认送达的一张作品摘要。
+// Artwork 是一张作品的摘要。
 type Artwork struct {
 	PID      string   `json:"pid"`
 	Title    string   `json:"title"`
@@ -69,18 +73,18 @@ type Artwork struct {
 	Tags     []string `json:"tags,omitempty"`
 }
 
-// Output 告诉模型发出了哪些图片，以及用户付了多少钱。
+// Output 告诉模型发出了哪些图片。
 type Output struct {
-	Sent     []Artwork `json:"sent"`
-	Charged  int64     `json:"charged"`
-	Balance  int64     `json:"balance,omitempty"`
-	Currency string    `json:"currency,omitempty"`
+	Partial   bool      `json:"partial,omitempty"`
+	Uncertain []Artwork `json:"uncertain,omitempty"`
+	Sent      []Artwork `json:"sent"`
 }
 
 // Register 登记全部取图与只读查询工具。
 func Register(p *sdk.Plugin, g *gallery.Gallery) {
 	p.Tool("get_pixiv_image").Description(imageDescription).Effect(tool.Write).Permission(caller.Any).
 		Handle(func(c *sdk.ToolContext, in Input) (Output, error) {
+			start := time.Now()
 			out := Output{Sent: []Artwork{}}
 			q, targets, sendOpts, err := in.parse()
 			if err != nil {
@@ -90,19 +94,32 @@ func Register(p *sdk.Plugin, g *gallery.Gallery) {
 				return out, errcode.NoDefaultTarget.New("当前没有可以接收图片的会话")
 			}
 			sendOpts.Targets = targets
-			works, receipt, err := g.SendWithOptions(c, q, sendOpts)
+			result, err := g.SendWithOptions(c, q, sendOpts)
 			if err != nil {
 				if c.Err() != nil {
+					slog.Warn("Agent image tool context ended before completion",
+						"session", c.Session(), "mode", string(q.Mode), "ctx_err", c.Err(),
+						"error", err, "elapsed_ms", time.Since(start).Milliseconds())
 					return out, c.Err()
 				}
+				slog.Warn("Agent image tool failed",
+					"session", c.Session(), "mode", string(q.Mode),
+					"error", err, "elapsed_ms", time.Since(start).Milliseconds())
 				return out, errcode.FailedPrecondition.New(err.Error())
 			}
-			for _, w := range works {
+			for _, w := range result.Sent {
 				out.Sent = append(out.Sent, summarizeWork(w))
 			}
-			out.Charged, out.Balance, out.Currency = receipt.Amount, receipt.Balance, receipt.Currency
-			if len(works) > 0 {
-				_ = c.Terminate()
+			for _, w := range result.Uncertain {
+				out.Uncertain = append(out.Uncertain, summarizeWork(w))
+			}
+			out.Partial = result.Partial || len(out.Sent) < q.Count
+			slog.Info("Agent image tool finished",
+				"session", c.Session(), "mode", string(q.Mode), "requested", q.Count,
+				"sent", len(out.Sent), "uncertain", len(out.Uncertain),
+				"partial", out.Partial, "elapsed_ms", time.Since(start).Milliseconds())
+			if !in.ContinueReply && !out.Partial {
+				return out, c.Terminate()
 			}
 			return out, nil
 		})
@@ -128,8 +145,8 @@ func (in Input) parse() (model.Query, []model.ArtworkTarget, gallery.SendOptions
 	}
 	var maxBytes int64
 	if in.MaxSizeMiB != 0 {
-		if in.MaxSizeMiB < 0 || math.IsNaN(in.MaxSizeMiB) || math.IsInf(in.MaxSizeMiB, 0) {
-			return model.Query{}, nil, gallery.SendOptions{}, errcode.InvalidArgument.New("max_size_mib 须为正数")
+		if in.MaxSizeMiB < 0 || in.MaxSizeMiB >= 1<<43 || math.IsNaN(in.MaxSizeMiB) || math.IsInf(in.MaxSizeMiB, 0) {
+			return model.Query{}, nil, gallery.SendOptions{}, errcode.InvalidArgument.New("max_size_mib 须为可换算成字节的正数")
 		}
 		maxBytes = max(int64(in.MaxSizeMiB*(1<<20)), 1)
 	}
@@ -147,13 +164,19 @@ func (in Input) parse() (model.Query, []model.ArtworkTarget, gallery.SendOptions
 		}
 		count = len(targets)
 	} else if q.Mode == model.Artwork {
-		count = 1
+		if count != 1 {
+			return model.Query{}, nil, gallery.SendOptions{}, errcode.InvalidArgument.New("单件作品只支持一页，请用 targets 指定多页")
+		}
 	}
 	q.Count = count
 	return q, targets, gallery.SendOptions{SendMode: sendMode, MaxSizeBytes: maxBytes}, nil
 }
 
 func (in QueryInput) parse(allowRecent bool) (model.Query, []model.ArtworkTarget, error) {
+	if in.Tags != "" && strings.TrimSpace(in.Tags) == "" {
+		return model.Query{}, nil, errcode.InvalidArgument.New("关键词不能为空白")
+	}
+	in.Tags = strings.TrimSpace(in.Tags)
 	mode := in.Mode
 	if mode == "" {
 		chosen := 0
@@ -166,9 +189,11 @@ func (in QueryInput) parse(allowRecent bool) (model.Query, []model.ArtworkTarget
 			chosen++
 		}
 		if chosen > 1 && !(in.UserID != "" && in.SeedArtwork != "" && chosen == 2) {
-			return model.Query{}, nil, errcode.InvalidArgument.New("请只指定一种查询方式，或显式传入 mode")
+			return model.Query{}, nil, errcode.InvalidArgument.New("请只指定一种查询方式")
 		}
 		switch {
+		case in.Tags != "" || in.SearchTarget != "" || in.Sort != "" || in.StartDate != "" || in.EndDate != "":
+			mode = "search"
 		case len(in.Targets) > 0 || in.ArtworkID != "":
 			mode = "artwork"
 		case in.Ranking != "":
@@ -182,6 +207,12 @@ func (in QueryInput) parse(allowRecent bool) (model.Query, []model.ArtworkTarget
 		}
 	}
 
+	if allowRecent && in.Targets != nil {
+		return model.Query{}, nil, errcode.InvalidArgument.New("只读查询不支持 targets，请使用 artwork_id 查询单件作品")
+	}
+	if err := in.validateMode(mode); err != nil {
+		return model.Query{}, nil, err
+	}
 	if !model.ValidTag(in.Tags) {
 		return model.Query{}, nil, errcode.InvalidArgument.New("关键词最多 48 个字符")
 	}
@@ -194,7 +225,7 @@ func (in QueryInput) parse(allowRecent bool) (model.Query, []model.ArtworkTarget
 		Tag:                    in.Tags,
 		Page:                   cmp.Or(in.Page, 1),
 		Selection:              sel,
-		PreferSameArtworkPages: true,
+		PreferSameArtworkPages: mode == "author" && in.SeedArtwork != "",
 	}
 	if q.Page < 1 {
 		return model.Query{}, nil, errcode.InvalidArgument.New("page 须为正整数")
@@ -325,6 +356,28 @@ func (in QueryInput) parse(allowRecent bool) (model.Query, []model.ArtworkTarget
 		return model.Query{}, nil, errcode.InvalidArgument.New("不支持的 mode：" + mode)
 	}
 	return q, nil, nil
+}
+
+func (in QueryInput) validateMode(mode string) error {
+	switch {
+	case in.Targets != nil && (mode != "artwork" || len(in.Targets) == 0 || in.ArtworkID != "" || in.Page != 0):
+		return errcode.InvalidArgument.New("targets 仅用于指定作品，不能为空或与 artwork_id、page 并用")
+	case in.Page != 0 && mode != "artwork", in.ArtworkID != "" && mode != "artwork" && mode != "related":
+		return errcode.InvalidArgument.New("作品 ID 或页码与模式不匹配")
+	case in.IllustID != "" && (mode != "related" || in.ArtworkID != ""):
+		return errcode.InvalidArgument.New("illust_id 仅用于关联推荐，不能与 artwork_id 并用")
+	case (in.UserID != "" || in.SeedArtwork != "") && mode != "author",
+		(in.SeedPage != 0 || in.PreferSameArtworkPages != nil) && in.SeedArtwork == "":
+		return errcode.InvalidArgument.New("画师或种子参数与模式不匹配")
+	case (in.Ranking != "" || in.Date != "") && mode != "ranking":
+		return errcode.InvalidArgument.New("ranking 和 date 仅用于榜单")
+	case in.Tags != "" && mode != "auto" && mode != "search",
+		(in.SearchTarget != "" || in.Sort != "" || in.StartDate != "" || in.EndDate != "") && mode != "search":
+		return errcode.InvalidArgument.New("搜索条件与模式不匹配")
+	case mode == "recent" && (in.Orientation != "" || in.AspectRatio != 0 || in.RatioTolerance != nil || in.MinWidth != 0 || in.MinHeight != 0):
+		return errcode.InvalidArgument.New("recent 不支持尺寸筛选")
+	}
+	return nil
 }
 
 func parseSelection(in QueryInput) (model.Selection, error) {

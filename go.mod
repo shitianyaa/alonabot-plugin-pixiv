@@ -5,7 +5,6 @@ go 1.27.5
 require (
 	github.com/AlonaBot/AlonaBot v0.7.0
 	github.com/AlonaBot/alonabot-adapter-onebot11 v0.6.0
-	github.com/shitianyaa/alonabot-plugin-wallet v0.0.0
 	golang.org/x/text v0.42.0
 )
 
@@ -31,5 +30,3 @@ require (
 	modernc.org/memory v1.12.1 // indirect
 	modernc.org/sqlite v1.61.0 // indirect
 )
-
-replace github.com/shitianyaa/alonabot-plugin-wallet => github.com/FlanChanXwO/alonabot-plugin-wallet v0.0.0-20261224003541-77a692044506

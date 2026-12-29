@@ -4,6 +4,7 @@ package lolicon
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -33,7 +34,6 @@ func (Client) Traits() provider.Traits {
 }
 
 // Fetch 每次随机返回最多 20 张作品。接口没有游标，再次调用会得到另一批。
-
 func (c Client) Fetch(ctx context.Context, q model.Query, _ string) (model.Batch, error) {
 	var batch model.Batch
 	terms := strings.Fields(q.Tag)
@@ -42,6 +42,9 @@ func (c Client) Fetch(ctx context.Context, q model.Query, _ string) (model.Batch
 	}
 	size := map[string]string{"original": "original", "large": "regular", "medium": "small"}[q.Quality]
 	params := url.Values{"num": {"20"}, "tag": terms, "size": {size}, "r18": {"0"}, "excludeAI": {strconv.FormatBool(q.ExcludeAI)}}
+	if q.Quality == "original" {
+		params.Add("size", "regular")
+	}
 	if q.Adult {
 		params.Set("r18", "2")
 	}
@@ -54,6 +57,7 @@ func (c Client) Fetch(ctx context.Context, q model.Query, _ string) (model.Batch
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
+		slog.Warn("Lolicon API request failed", "reason", network.SafeError(err))
 		return batch, provider.ErrAPI
 	}
 	var result struct {
@@ -69,7 +73,11 @@ func (c Client) Fetch(ctx context.Context, q model.Query, _ string) (model.Batch
 			URLs          map[string]string
 		}
 	}
-	if network.JSON(resp, &result) != nil || result.Error != "" || result.Data == nil {
+	if network.JSON(resp, &result) != nil {
+		return batch, provider.ErrAPI
+	}
+	if result.Error != "" || result.Data == nil {
+		slog.Warn("Lolicon API returned empty or error payload", "has_error", result.Error != "", "has_data", result.Data != nil)
 		return batch, provider.ErrAPI
 	}
 	for _, x := range result.Data {
@@ -80,15 +88,20 @@ func (c Client) Fetch(ctx context.Context, q model.Query, _ string) (model.Batch
 				rating = 1
 			}
 		}
-		url := x.URLs[size]
+		imgURL := x.URLs[size]
 		fallback := ""
-		if q.Quality == "original" && x.URLs["regular"] != "" && x.URLs["regular"] != url {
-			fallback = x.URLs["regular"]
+		if q.Quality == "original" {
+			if imgURL == "" {
+				imgURL = x.URLs["regular"]
+			} else if x.URLs["regular"] != "" && x.URLs["regular"] != imgURL {
+				fallback = x.URLs["regular"]
+			}
 		}
 		batch.Works = append(batch.Works, model.Work{
-			PID: strconv.FormatInt(x.PID, 10), Title: x.Title, Author: x.Author, URL: url, FallbackURL: fallback, Tags: x.Tags,
+			PID: strconv.FormatInt(x.PID, 10), Title: x.Title, Author: x.Author, URL: imgURL, FallbackURL: fallback, Tags: x.Tags,
 			Page: x.P + 1, Width: x.Width, Height: x.Height, Rating: rating, AI: x.AIType == aiGenerated,
 		})
 	}
+	slog.Debug("Fetched Lolicon candidates", "count", len(batch.Works), "terms", len(terms), "quality", q.Quality)
 	return batch, nil
 }

@@ -70,6 +70,10 @@ func (w work) normalize(q model.Query) model.Work {
 		Manga:  w.Type == "manga",
 		Ugoira: w.Type == "ugoira",
 	}
+	// 作品级宽高仅描述首页。其余页按实际图片尺寸筛选。
+	if page > 1 {
+		x.Width, x.Height = 0, 0
+	}
 	if w.User.ID > 0 {
 		x.AuthorID = strconv.FormatInt(w.User.ID, 10)
 	}
@@ -93,7 +97,13 @@ func (w work) normalize(q model.Query) model.Work {
 		}
 		imgs = w.Pages[page-1].Images
 	}
-	switch q.Quality {
+	setQuality(&x, imgs, q.Quality)
+	return x
+}
+
+func setQuality(x *model.Work, imgs links, quality string) {
+	x.URL, x.FallbackURL = "", ""
+	switch quality {
 	case "original":
 		x.URL = imgs.Original
 		if imgs.Large != "" && imgs.Large != imgs.Original {
@@ -104,5 +114,4 @@ func (w work) normalize(q model.Query) model.Work {
 	case "medium":
 		x.URL = imgs.Medium
 	}
-	return x
 }

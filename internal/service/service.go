@@ -4,11 +4,12 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/download"
@@ -73,8 +74,8 @@ func (s *Service) Reload(ctx context.Context, w model.Work, from provider.ID, cf
 	})
 }
 
-// Release 让会话可以再次收到 Collect 选中的作品，在图片没有发出时调用。
-func (s *Service) Release(session string, w model.Work) { s.recent.release(session, w) }
+// Finish 结束本次占用。确认送达或状态未知时保留十分钟，明确未发出时仅撤销本次占用。
+func (s *Service) Finish(session string, w model.Work, keep bool) { s.recent.finish(session, w, keep) }
 
 // SearchUsers 使用支持画师查询的图源搜索公开画师，并按内容规则过滤结果。
 func (s *Service) SearchUsers(ctx context.Context, word, cursor string, cfg Options) ([]model.User, string, error) {
@@ -175,47 +176,61 @@ func similarityScore(tags []string, seedTags map[string]bool) float64 {
 	return score
 }
 
-func (s *Service) resolveAuthorSeed(ctx context.Context, q model.Query, cfg Options) (model.Query, provider.Provider, []model.Work, map[string]bool, error) {
-	seedQuery := model.Query{
-		Mode:      model.Artwork,
-		PID:       q.SeedPID,
-		Page:      max(q.SeedPage, 1),
-		Quality:   q.Quality,
-		Adult:     q.Adult,
-		ExcludeAI: q.ExcludeAI,
+// seed 解析画师，并复用作品详情已经提供的其他页。
+func (s *Service) seed(ctx context.Context, q *model.Query, cfg Options) (provider.Traits, []model.Work, error) {
+	if q.Mode != model.Author || q.SeedPID == "" {
+		return provider.Traits{}, nil, nil
 	}
-	src, batch, err := s.selectSource(ctx, seedQuery, cfg)
+	if _, err := s.sourcesFor(*q, cfg.Preferred); err != nil {
+		return provider.Traits{}, nil, err
+	}
+	detail := model.Query{
+		Mode: model.Artwork, PID: q.SeedPID, Page: max(q.SeedPage, 1),
+		Quality: q.Quality, Adult: q.Adult, ExcludeAI: q.ExcludeAI,
+		PreferSameArtworkPages: q.PreferSameArtworkPages,
+	}
+	src, b, err := s.selectSource(ctx, detail, cfg)
 	if err != nil {
-		return q, nil, nil, nil, err
+		return provider.Traits{}, nil, err
 	}
-	if len(batch.Works) == 0 || !cfg.Allows(batch.Works[0]) {
-		return q, nil, nil, nil, errNoMatch
+	if len(b.Works) == 0 || !cfg.Allows(b.Works[0]) {
+		return provider.Traits{}, nil, errNoMatch
 	}
-	seed := batch.Works[0]
-	if seed.AuthorID == "" {
-		return q, nil, nil, nil, errors.New("无法从种子作品获取画师信息。")
+	seed := b.Works[0]
+	if seed.PID != detail.PID || seed.Page != detail.Page || !model.ValidID(seed.AuthorID) {
+		return provider.Traits{}, nil, provider.ErrPage
 	}
 	if q.AuthorID != "" && q.AuthorID != seed.AuthorID {
-		return q, nil, nil, nil, errors.New("指定画师与种子作品作者不一致。")
+		return provider.Traits{}, nil, errors.New("指定画师与种子作品作者不一致。")
 	}
 	q.AuthorID = seed.AuthorID
-	seedTags := foldedTagSet(seed.Tags)
-	var extraPages []model.Work
-	if q.PreferSameArtworkPages && seed.Pages > 1 {
-		for page := 1; page <= seed.Pages; page++ {
-			if page == seedQuery.Page {
-				continue
+	pages := b.Works[:1]
+	if q.PreferSameArtworkPages {
+		for _, w := range b.Works[1:] {
+			if w.PID == seed.PID && w.Page != seed.Page && w.AuthorID == seed.AuthorID {
+				pages = append(pages, w)
 			}
-			pq := seedQuery
-			pq.Page = page
-			pb, perr := fetch(ctx, src, pq, "", cfg.Timeout)
-			if perr != nil || len(pb.Works) == 0 {
-				continue
-			}
-			extraPages = append(extraPages, pb.Works[0])
 		}
 	}
-	return q, src, extraPages, seedTags, nil
+	return src.Traits(), pages, nil
+}
+
+func matches(w model.Work, q model.Query, cfg Options) bool {
+	return cfg.Allows(w) && (!q.Portrait || w.Portrait()) &&
+		(!q.Selection.Active() || w.Width <= 0 || w.Height <= 0 || q.Selection.Matches(w.Width, w.Height))
+}
+
+// orderAuthor 在每一批画师作品中排除种子，再按相似度稳定排序。
+func orderAuthor(works []model.Work, seed model.Work) []model.Work {
+	if seed.PID == "" {
+		return works
+	}
+	works = slices.DeleteFunc(works, func(w model.Work) bool { return w.PID == seed.PID })
+	tags := foldedTagSet(seed.Tags)
+	slices.SortStableFunc(works, func(a, b model.Work) int {
+		return cmp.Compare(similarityScore(b.Tags, tags), similarityScore(a.Tags, tags))
+	})
+	return works
 }
 
 // Available 返回当前配置的图源 ID 列表及所有受支持的取图模式（去重）。
@@ -244,99 +259,136 @@ func (s *Service) Available(cfg Options) ([]string, []model.Mode) {
 	return sources, modes
 }
 
-// Browse 只读查询一批已过滤的候选作品，不下载图片也不占用会话去重记录。
-// 返回命中的图源 ID、过滤后的作品切片、下一页游标和是否为随机抽样（非固定分页）。
-func (s *Service) Browse(ctx context.Context, q model.Query, cursor string, cfg Options) (provider.ID, []model.Work, string, bool, error) {
+// BrowseCursor 保存只读查询选定的图源、下一页位置与种子作品。零值从首页开始。
+type BrowseCursor struct {
+	Source  provider.ID
+	Next    string
+	Sampled bool
+	seed    model.Work
+}
+
+// Browse 只读查询一批候选，成功后更新游标。仅有后续页时允许返回空批次。
+func (s *Service) Browse(ctx context.Context, q model.Query, cur *BrowseCursor, cfg Options) ([]model.Work, error) {
 	if cfg.Rejects(q) {
-		return "", nil, "", false, errNoMatch
+		return nil, errNoMatch
 	}
-	q.Adult = cfg.Adult
-	q.Quality = cfg.Quality
-	q.ExcludeAI = cfg.ExcludeAI
-	if q.Page < 1 {
-		q.Page = 1
-	}
-
-	var seedPages []model.Work
-	var seedTags map[string]bool
-	var seedID provider.ID
-	if cursor == "" && q.Mode == model.Author && q.SeedPID != "" {
-		var seedSrc provider.Provider
-		var err error
-		q, seedSrc, seedPages, seedTags, err = s.resolveAuthorSeed(ctx, q, cfg)
-		if err != nil {
-			return "", nil, "", false, err
-		}
-		if seedSrc != nil {
-			seedID = seedSrc.Traits().ID
-		}
-	}
-
+	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout)
+	defer cancel()
+	q.Adult, q.Quality, q.ExcludeAI = cfg.Adult, cfg.Quality, cfg.ExcludeAI
+	q.Page = max(q.Page, 1)
+	seed := cur.seed
+	var works []model.Work
 	var src provider.Provider
 	var b model.Batch
 	var err error
-	if cursor == "" {
+	if cur.Next == "" {
+		traits, pages, e := s.seed(ctx, &q, cfg)
+		if e != nil {
+			return nil, e
+		}
+		if len(pages) > 0 {
+			seed = pages[0]
+			for _, w := range pages[1:] {
+				if matches(w, q, cfg) {
+					works = append(works, w)
+				}
+			}
+		}
 		src, b, err = s.selectSource(ctx, q, cfg)
-		if err != nil && len(seedPages) == 0 {
-			return "", nil, "", false, err
+		if err != nil && len(works) > 0 {
+			*cur = BrowseCursor{Source: traits.ID}
+			return works, nil
 		}
 	} else {
-		list, lerr := s.sourcesFor(q, cfg.Preferred)
-		if lerr != nil {
-			return "", nil, "", false, lerr
+		if seed.PID != "" {
+			if !cfg.Allows(seed) {
+				return nil, errNoMatch
+			}
+			q.AuthorID = seed.AuthorID
 		}
-		src = list[0]
-		b, err = fetch(ctx, src, q, cursor, cfg.Timeout)
-		if err != nil {
-			return "", nil, "", false, err
+		for _, p := range s.Sources {
+			if p.Traits().ID == cur.Source && p.Traits().Supports(q) {
+				src = p
+				break
+			}
+		}
+		if src == nil {
+			return nil, provider.ErrAPI
+		}
+		b, err = fetch(ctx, src, q, cur.Next, cfg.Timeout)
+		if b.Next == cur.Next {
+			b.Next = ""
 		}
 	}
-
-	works := make([]model.Work, 0, len(seedPages)+len(b.Works))
-	for _, w := range seedPages {
-		if cfg.Allows(w) && (!q.Selection.Active() || w.Width <= 0 || w.Height <= 0 || q.Selection.Matches(w.Width, w.Height)) {
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range orderAuthor(b.Works, seed) {
+		if matches(w, q, cfg) {
 			works = append(works, w)
 		}
 	}
-	mainWorks := make([]model.Work, 0, len(b.Works))
-	for _, w := range b.Works {
-		if q.Mode == model.Author && q.SeedPID != "" && w.PID == q.SeedPID {
+	if len(works) == 0 && b.Next == "" {
+		return nil, errNoMatch
+	}
+	t := src.Traits()
+	*cur = BrowseCursor{Source: t.ID, Sampled: !t.Paged, Next: b.Next, seed: seed}
+	return works, nil
+}
+
+// CollectTargets 按顺序收集已去重的指定页，所有目标共用一次收集预算。
+// targets 为空时直接执行 q。文件与会话占用的处理同 Collect。
+func (s *Service) CollectTargets(c context.Context, q model.Query, targets []model.ArtworkTarget, cfg Options) ([]download.Picture, error) {
+	if len(targets) == 0 {
+		return s.Collect(c, q, cfg)
+	}
+	limit := min(len(targets), cfg.Limit)
+	if limit < 1 {
+		return nil, errNoMatch
+	}
+	var pics []download.Picture
+	lastErr := errNoMatch
+	ctx, cancel := collectionContext(c, cfg.Timeout, limit)
+	defer cancel()
+	for _, target := range targets[:limit] {
+		if ctx.Err() != nil {
+			lastErr = errors.New("取图超时，请稍后再试。")
+			break
+		}
+		tq := model.Query{
+			Mode:      model.Artwork,
+			PID:       target.PID,
+			Page:      max(target.Page, 1),
+			Count:     1,
+			Selection: q.Selection,
+		}
+		got, err := s.collect(ctx, tq, cfg)
+		if err != nil {
+			lastErr = err
 			continue
 		}
-		if !cfg.Allows(w) || (q.Portrait && !w.Portrait()) {
-			continue
-		}
-		if q.Selection.Active() && w.Width > 0 && w.Height > 0 && !q.Selection.Matches(w.Width, w.Height) {
-			continue
-		}
-		mainWorks = append(mainWorks, w)
+		pics = append(pics, got...)
 	}
-	if q.Mode == model.Author && len(seedTags) > 0 && len(mainWorks) > 1 {
-		slices.SortStableFunc(mainWorks, func(a, b model.Work) int {
-			sa, sb := similarityScore(a.Tags, seedTags), similarityScore(b.Tags, seedTags)
-			if sa > sb {
-				return -1
-			}
-			if sa < sb {
-				return 1
-			}
-			return 0
-		})
+	if len(pics) == 0 {
+		return nil, lastErr
 	}
-	works = append(works, mainWorks...)
-	if src == nil {
-		return seedID, works, "", false, nil
-	}
-	traits := src.Traits()
-	return traits.ID, works, b.Next, !traits.Paged, nil
+	return pics, nil
 }
 
 // Collect 返回最多 q.Count 张图片，调用方负责删除每张图片的临时文件。
 //
 // 找到至少一张时不返回错误，因此结果可能少于请求的张数。选中的作品会为 cfg.Session 占用，
-// 直到调用 Release 或过期。错误文字可以直接展示给用户。
+// 调用方须逐张调用 Finish。错误文字可以直接展示给用户。
 func (s *Service) Collect(ctx context.Context, q model.Query, cfg Options) ([]download.Picture, error) {
+	ctx, cancel := collectionContext(ctx, cfg.Timeout, min(q.Count, cfg.Limit))
+	defer cancel()
+	return s.collect(ctx, q, cfg)
+}
+
+func (s *Service) collect(ctx context.Context, q model.Query, cfg Options) ([]download.Picture, error) {
+	start := time.Now()
 	if cfg.Rejects(q) {
+		slog.Info("Image query rejected by content filter", "mode", string(q.Mode))
 		return nil, errNoMatch
 	}
 	q.Adult = cfg.Adult
@@ -344,55 +396,24 @@ func (s *Service) Collect(ctx context.Context, q model.Query, cfg Options) ([]do
 	q.ExcludeAI = cfg.ExcludeAI
 	q.Count = min(q.Count, cfg.Limit)
 
-	// 1. 留出发送和回复的时间，再选定图源。
-	if deadline, ok := ctx.Deadline(); ok {
-		var stop context.CancelFunc
-		ctx, stop = context.WithDeadline(ctx, deadline.Add(-min(time.Second*3, time.Until(deadline)/5)))
-		defer stop()
+	if q.Count < 1 {
+		return nil, errNoMatch
 	}
-
-	var seedSrc provider.Provider
-	var seedPages []model.Work
-	var seedTags map[string]bool
-	var err error
-	if q.Mode == model.Author && q.SeedPID != "" {
-		q, seedSrc, seedPages, seedTags, err = s.resolveAuthorSeed(ctx, q, cfg)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	src, b, err := s.selectSource(ctx, q, cfg)
-	if err != nil && len(seedPages) == 0 {
+	// 种子、翻页与下载共用总预算。为上层发送预留时间。
+	seedTraits, pages, err := s.seed(ctx, &q, cfg)
+	if err != nil {
 		return nil, err
 	}
-	if err == nil && q.Mode == model.Author && len(seedTags) > 0 && len(b.Works) > 1 {
-		filtered := make([]model.Work, 0, len(b.Works))
-		for _, w := range b.Works {
-			if w.PID != q.SeedPID {
-				filtered = append(filtered, w)
-			}
-		}
-		slices.SortStableFunc(filtered, func(a, b model.Work) int {
-			sa, sb := similarityScore(a.Tags, seedTags), similarityScore(b.Tags, seedTags)
-			if sa > sb {
-				return -1
-			}
-			if sa < sb {
-				return 1
-			}
-			return 0
-		})
-		b.Works = filtered
+	var seed model.Work
+	if len(pages) > 0 {
+		seed = pages[0]
 	}
 
-	// 2. 逐个过滤并下载候选，直到数量足够。
-	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout*time.Duration(max(3, q.Count)))
-	defer cancel()
-	seen := map[string]bool{}
+	seen := map[model.ArtworkTarget]bool{}
 	var out []download.Picture
 	var failed error
 	repeated := false
+	filtered := 0
 	allowRepeat := q.Mode == model.Artwork
 	dlOpts := download.Options{
 		Timeout:               cfg.Timeout,
@@ -402,17 +423,18 @@ func (s *Service) Collect(ctx context.Context, q model.Query, cfg Options) ([]do
 	}
 
 	tryWork := func(w model.Work, traits provider.Traits, isExtraPage bool) bool {
-		if q.Mode == model.Author && q.SeedPID != "" && !isExtraPage && w.PID == q.SeedPID {
-			return true
+		if ctx.Err() != nil {
+			return false
 		}
-		key := w.PID
+		key := model.ArtworkTarget{PID: w.PID}
 		if isExtraPage {
-			key = w.PID + ":" + strconv.Itoa(w.Page)
+			key.Page = w.Page
 		}
-		if seen[key] || !cfg.Allows(w) || q.Portrait && !w.Portrait() {
+		if seen[key] {
 			return true
 		}
-		if q.Selection.Active() && w.Width > 0 && w.Height > 0 && !q.Selection.Matches(w.Width, w.Height) {
+		if !matches(w, q, cfg) {
+			filtered++
 			return true
 		}
 		// 用户指定的作品随时可以再次发送。
@@ -423,7 +445,7 @@ func (s *Service) Collect(ctx context.Context, q model.Query, cfg Options) ([]do
 		seen[key] = true
 		pic, e := s.Downloader.Download(ctx, w, traits, dlOpts)
 		if e != nil {
-			s.recent.release(cfg.Session, w)
+			s.Finish(cfg.Session, w, false)
 			failed = e
 		} else {
 			out = append(out, pic)
@@ -434,27 +456,44 @@ func (s *Service) Collect(ctx context.Context, q model.Query, cfg Options) ([]do
 		return len(seen) < maxAttempts
 	}
 
-	if seedSrc != nil {
-		seedTraits := seedSrc.Traits()
-		for _, w := range seedPages {
+	if len(pages) > 0 {
+		for _, w := range pages[1:] {
 			if !tryWork(w, seedTraits, true) {
-				return out, nil
+				break
 			}
 		}
 	}
-	if src != nil {
-		traits := src.Traits()
-		for w := range candidates(ctx, src, q, b, cfg.Timeout) {
-			if !tryWork(w, traits, false) {
-				return out, nil
+	if len(out) < q.Count && len(seen) < maxAttempts && ctx.Err() == nil {
+		src, b, err := s.selectSource(ctx, q, cfg)
+		if err != nil {
+			if failed == nil && (!repeated || err != errNoMatch) {
+				failed = err
+			}
+		} else {
+			traits := src.Traits()
+			for w, err := range candidates(ctx, src, q, b, cfg.Timeout, seed) {
+				if err != nil {
+					failed = err
+					break
+				}
+				if !tryWork(w, traits, false) {
+					break
+				}
 			}
 		}
 	}
 
-	// 3. 一张都没有时，说明最接近的原因。
+	// 一张都没有时，说明最接近的原因。
 	if len(out) > 0 {
+		slog.Info("Collected images for delivery",
+			"mode", string(q.Mode), "requested", q.Count, "collected", len(out),
+			"attempts", len(seen), "filtered", filtered, "elapsed_ms", time.Since(start).Milliseconds())
 		return out, nil
 	}
+	slog.Warn("Image collection produced no sendable images",
+		"mode", string(q.Mode), "requested", q.Count, "attempts", len(seen),
+		"filtered", filtered, "repeated", repeated, "ctx_err", ctx.Err() != nil,
+		"failed", failed, "elapsed_ms", time.Since(start).Milliseconds())
 	if ctx.Err() != nil {
 		return nil, errors.New("取图超时，请稍后再试。")
 	}
@@ -465,4 +504,18 @@ func (s *Service) Collect(ctx context.Context, q model.Query, cfg Options) ([]do
 		return nil, errors.New("符合条件的图片最近十分钟都发过了，请换个关键词或稍后再试。")
 	}
 	return nil, errNoMatch
+}
+
+// collectionContext 为收集过程设置总时限，同时为上传与平台发图预留足够时间。
+func collectionContext(ctx context.Context, timeout time.Duration, count int) (context.Context, context.CancelFunc) {
+	budget := timeout * time.Duration(max(3, count))
+	if d, ok := ctx.Deadline(); ok {
+		left := time.Until(d)
+		reserve := min(10*time.Second, max(3*time.Second, left/3))
+		if left <= reserve {
+			reserve = left / 2
+		}
+		budget = min(budget, max(left-reserve, time.Second))
+	}
+	return context.WithTimeout(ctx, budget)
 }

@@ -2,6 +2,8 @@ package agent
 
 import (
 	"cmp"
+	"reflect"
+	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -13,10 +15,10 @@ import (
 )
 
 const (
-	artworksDescription = "只读查询公开作品候选、详情或本会话最近一次发图摘要（mode=recent），不发图、不扣费、不占去重。" +
+	artworksDescription = "只读查询公开作品候选、单件详情（使用 artwork_id，不支持 targets）或本会话最近一次发图摘要（mode=recent），不发图、不占去重。" +
 		"用户要求挑热门图时传 include_stats=true 补查点赞/收藏/浏览（未知为 null，不当 0）；" +
 		"用户追问刚才那张图的画师或要同作者/同类型图时先查 mode=recent。"
-	usersDescription   = "只读按名称搜索 Pixiv 画师或按 ID 查询公开身份，不发图、不扣费。同名结果交由用户确认。"
+	usersDescription   = "只读按名称搜索 Pixiv 画师或按 ID 查询公开身份，不发图。同名结果交由用户确认。"
 	contextDescription = "只读查看当前会话生效的取图上限、画质、安全开关及可用图源与模式。"
 )
 
@@ -56,7 +58,7 @@ type UsersInput struct {
 	Word   string `json:"word,omitempty" jsonschema:"画师名称关键词，与 user_id 二选一"`
 	UserID string `json:"user_id,omitempty" jsonschema:"Pixiv 画师 ID 或链接，与 word 二选一"`
 	Limit  int    `json:"limit,omitempty" jsonschema:"最多返回的画师数，默认 5，范围 1 至 20"`
-	Cursor string `json:"cursor,omitempty" jsonschema:"续查游标"`
+	Cursor string `json:"cursor,omitempty" jsonschema:"续查时只传 cursor"`
 }
 
 // UsersOutput 是 get_pixiv_users 的结果。
@@ -74,6 +76,9 @@ func registerReadTools(p *sdk.Plugin, g *gallery.Gallery) {
 			out := ArtworksOutput{Records: []ArtworkRecord{}}
 			var q model.Query
 			var err error
+			if in.Cursor != "" && (!reflect.ValueOf(in.QueryInput).IsZero() || in.IncludeStats || in.Limit != 0) {
+				return out, errcode.InvalidArgument.New("续查时只传 cursor")
+			}
 			if in.Cursor == "" {
 				q, _, err = in.QueryInput.parse(true)
 				if err != nil {
@@ -113,6 +118,13 @@ func registerReadTools(p *sdk.Plugin, g *gallery.Gallery) {
 	p.Tool("get_pixiv_users").Description(usersDescription).Effect(tool.ReadOnly).Permission(caller.Any).
 		Handle(func(c *sdk.ToolContext, in UsersInput) (UsersOutput, error) {
 			out := UsersOutput{Users: []model.User{}}
+			in.Word = strings.TrimSpace(in.Word)
+			if in.Cursor != "" && (in.Word != "" || in.UserID != "" || in.Limit != 0) {
+				return out, errcode.InvalidArgument.New("续查时只传 cursor")
+			}
+			if !model.ValidTag(in.Word) {
+				return out, errcode.InvalidArgument.New("画师名最多 48 个字符")
+			}
 			if (in.Word != "") == (in.UserID != "") && in.Cursor == "" {
 				return out, errcode.InvalidArgument.New("word 与 user_id 须二选一")
 			}

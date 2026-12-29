@@ -36,7 +36,7 @@ func (p Policy) contains(text string) bool {
 
 // Rejects 报告查询本身是否命中屏蔽规则，命中时不必请求图源。
 func (p Policy) Rejects(q model.Query) bool {
-	if p.Blocked[q.PID] || p.Terms[Fold(q.Tag)] {
+	if p.Blocked[q.PID] || p.Blocked[q.SeedPID] || p.Terms[Fold(q.Tag)] {
 		return true
 	}
 	if p.Strict {
@@ -52,7 +52,7 @@ func (p Policy) Rejects(q model.Query) bool {
 
 // Allows 报告作品能否发送。信息不完整的作品和动图一律拒绝。
 func (p Policy) Allows(w model.Work) bool {
-	if w.PID == "" || w.PID[0] < '1' || w.PID[0] > '9' || p.Blocked[w.PID] || w.Page < 1 || w.URL == "" || w.Ugoira {
+	if !model.ValidID(w.PID) || p.Blocked[w.PID] || w.Page < 1 || w.URL == "" || w.Ugoira {
 		return false
 	}
 	if w.Rating != 0 && !(p.Adult && w.Rating == 1) {
@@ -71,7 +71,7 @@ func (p Policy) Allows(w model.Work) bool {
 
 // AllowsUser 报告画师公开身份是否未命中屏蔽词规则。
 func (p Policy) AllowsUser(u model.User) bool {
-	if u.ID == "" {
+	if !model.ValidID(u.ID) {
 		return false
 	}
 	if p.Strict {

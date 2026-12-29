@@ -3,8 +3,11 @@ package service_test
 import (
 	"context"
 	"errors"
+	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/service"
 	"net/http"
 	"os"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -168,6 +171,7 @@ func TestRecentWorks(t *testing.T) {
 			var ids string
 			for _, pic := range pics {
 				pic.Remove()
+				s.Finish(session, pic.Work, mode != model.Ranking)
 				ids += pic.Work.PID
 			}
 			return ids
@@ -187,11 +191,14 @@ func TestRecentWorks(t *testing.T) {
 
 		expect(collect("a", model.Search, 1), "1")
 		expect(collect("a", model.Ranking, 2), "2")
+		expect(collect("a", model.Search, 1), "2")
+		s.Downloader = download.Downloader{HTTP: &http.Client{Transport: testutil.Transport(func(*http.Request) *http.Response { return testutil.Response(404, "") })}}
+		expect(collect("a", model.Artwork, 1), "")
+		s.Downloader = working
 		expect(collect("a", model.Search, 1), "")
 		expect(collect("a", model.Artwork, 1), "1")
 		expect(collect("b", model.Search, 1), "1")
-		s.Release("a", testutil.Works(2).Works[1])
-		expect(collect("a", model.Search, 2), "2")
+		expect(collect("a", model.Search, 2), "")
 		time.Sleep(10 * time.Minute)
 		expect(collect("a", model.Search, 2), "12")
 	})
@@ -211,17 +218,20 @@ func TestAuthorSeedAndAuthRequired(t *testing.T) {
 	s := testutil.Fake(t, 0)
 	s.Sources = []provider.Provider{stubAuthorProvider{
 		traits: provider.Traits{ID: "pixiv", Modes: []model.Mode{model.Artwork, model.Author}, Paged: true, ImageHosts: []string{"i.pximg.net"}},
-		fetch: func(q model.Query, _ string) (model.Batch, error) {
+		fetch: func(q model.Query, cursor string) (model.Batch, error) {
 			if q.Mode == model.Artwork && q.PID == "99" {
 				return model.Batch{}, provider.ErrAuthRequired
 			}
 			if q.Mode == model.Artwork {
-				return model.Batch{Works: []model.Work{{PID: "10", AuthorID: "7", Page: q.Page, Pages: 2, URL: "https://i.pximg.net/test", Tags: []string{"sky", "girl"}}}}, nil
+				return model.Batch{Works: []model.Work{{PID: "10", AuthorID: "7", Page: q.Page, Pages: 2, URL: "https://i.pximg.net/test", Tags: []string{"sky", "girl"}}, {PID: "10", AuthorID: "7", Page: 2, Pages: 2, URL: "https://i.pximg.net/test"}}}, nil
 			}
 			if q.AuthorID != "7" {
 				t.Errorf("unexpected author id %q", q.AuthorID)
 			}
-			return model.Batch{Works: []model.Work{
+			if cursor != "" && cursor != "next" {
+				t.Error(cursor)
+			}
+			return model.Batch{Next: "next", Works: []model.Work{
 				{PID: "10", AuthorID: "7", Page: 1, URL: "https://i.pximg.net/test", Tags: []string{"sky", "girl"}},
 				{PID: "20", AuthorID: "7", Page: 1, URL: "https://i.pximg.net/test", Tags: []string{"girl"}},
 				{PID: "30", AuthorID: "7", Page: 1, URL: "https://i.pximg.net/test", Tags: []string{"sky"}},
@@ -240,5 +250,54 @@ func TestAuthorSeedAndAuthRequired(t *testing.T) {
 	}
 	if err != nil || len(pics) != 2 || pics[0].Work.PID != "10" || pics[0].Work.Page != 2 || pics[1].Work.PID != "30" {
 		t.Fatalf("unexpected author seed order: %+v %v", pics, err)
+	}
+	var cur service.BrowseCursor
+	q := model.Query{Mode: model.Author, SeedPID: "10", PreferSameArtworkPages: true}
+	for i := range 2 {
+		got, err := s.Browse(t.Context(), q, &cur, testutil.Defaults())
+		if err != nil || len(got) != 3-i || got[1-i].PID != "30" || (cur.Next == "") != (i == 1) {
+			t.Fatal(i, got, cur.Next, err)
+		}
+	}
+}
+
+func TestDownloadAttemptLimit(t *testing.T) {
+	s := testutil.Fake(t, 0)
+	calls := 0
+	// 尝试数达到 maxAttempts（20）且全部下载失败时，必须返回错误而非 (nil, nil)。
+	s.Sources = []provider.Provider{testutil.Random(func(model.Query, string) (model.Batch, error) {
+		return testutil.Works(25), nil
+	})}
+	s.Downloader = download.Downloader{HTTP: &http.Client{Transport: testutil.Transport(func(*http.Request) *http.Response {
+		calls++
+		return testutil.Response(404, "")
+	})}}
+	if got, err := s.Collect(t.Context(), model.Query{Mode: model.Search, Count: 1}, testutil.Defaults()); err == nil || len(got) != 0 || calls != 20 {
+		t.Fatalf("expected download error at maxAttempts, got len=%d err=%v", len(got), err)
+	}
+}
+
+func TestConcurrentPicks(t *testing.T) {
+	s := testutil.Fake(t, 1)
+	cfg := testutil.Defaults()
+	cfg.Session = "room"
+	var wg sync.WaitGroup
+	var winners atomic.Int32
+	for range 16 {
+		wg.Go(func() {
+			pics, err := s.Collect(t.Context(), model.Query{Mode: model.Search, Count: 1}, cfg)
+			if err != nil {
+				return
+			}
+			for _, pic := range pics {
+				winners.Add(1)
+				s.Finish(cfg.Session, pic.Work, true)
+				pic.Remove()
+			}
+		})
+	}
+	wg.Wait()
+	if winners.Load() != 1 {
+		t.Fatal("claimed", winners.Load())
 	}
 }

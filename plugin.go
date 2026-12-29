@@ -6,6 +6,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"log/slog"
 	"net/url"
 	"strings"
 
@@ -40,11 +41,27 @@ func buildPlugin(start func(config.Connection) (*service.Service, func(), error)
 		cfg := p.Config()
 		global, err := config.ReadGlobal(cfg)
 		if err != nil {
+			slog.Error("Invalid plugin global configuration", "error", err)
 			return err
 		}
+		conn := config.ReadConnection(cfg)
 		g.Config = global
-		g.Service, closeClients, err = start(config.ReadConnection(cfg))
-		return err
+		g.Service, closeClients, err = start(conn)
+		if err != nil {
+			slog.Error("Failed to initialize image service",
+				"proxy_enabled", conn.ProxyEnabled, "direct_lolicon_api", conn.DirectLoliconAPI,
+				"mirrors", len(conn.Mirrors), "has_pixiv_token", conn.PixivToken != "", "error", err)
+			return err
+		}
+		slog.Info("Pixiv plugin started",
+			"preferred_source", cfg.String("preferred_image_source"),
+			"proxy_enabled", conn.ProxyEnabled,
+			"direct_lolicon_api", conn.DirectLoliconAPI,
+			"mirrors", len(conn.Mirrors),
+			"has_pixiv_token", conn.PixivToken != "",
+			"request_timeout_sec", cfg.Int("request_timeout"),
+			"max_image_mb", cfg.Int("max_image_mb"))
+		return nil
 	})
 	p.OnStop(func(context.Context) error {
 		if closeClients != nil {

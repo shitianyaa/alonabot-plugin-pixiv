@@ -64,6 +64,9 @@ func parsePixivPathID(text string, pathPattern *regexp.Regexp) (string, bool) {
 	return m[1], true
 }
 
+// ValidID 检查作品或画师的纯数字 ID，不接受前导零和链接。
+func ValidID(id string) bool { return positiveDigits.MatchString(id) }
+
 // ParseArtworkURL 从标准 Pixiv 作品链接中提取正整数 ID，忽略查询参数和片段。
 func ParseArtworkURL(text string) (id string, ok bool) {
 	return parsePixivPathID(text, artworkURLPath)
@@ -72,7 +75,7 @@ func ParseArtworkURL(text string) (id string, ok bool) {
 // ParseArtworkID 从正整数作品 ID 或标准作品链接中取出 ID，链接忽略查询参数和片段。
 func ParseArtworkID(text string) (id string, ok bool) {
 	trimmed := strings.TrimSpace(text)
-	if positiveDigits.MatchString(trimmed) {
+	if ValidID(trimmed) {
 		return trimmed, true
 	}
 	return ParseArtworkURL(trimmed)
@@ -86,7 +89,7 @@ func ParseUserURL(text string) (id string, ok bool) {
 // ParseUserID 从正整数画师 ID 或标准画师主页链接中取出 ID。
 func ParseUserID(text string) (id string, ok bool) {
 	trimmed := strings.TrimSpace(text)
-	if positiveDigits.MatchString(trimmed) {
+	if ValidID(trimmed) {
 		return trimmed, true
 	}
 	return ParseUserURL(trimmed)

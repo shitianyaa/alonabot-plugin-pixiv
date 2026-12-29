@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 
@@ -36,6 +37,7 @@ func Register(p *sdk.Plugin, g *gallery.Gallery) {
 }
 
 func (h *handler) run(c *sdk.CommandContext, cmd imageCommand, raw string) error {
+	start := time.Now()
 	parsed, err := cmd.parseRaw(raw)
 	if err != nil {
 		return c.Reply(err.Error())
@@ -46,17 +48,32 @@ func (h *handler) run(c *sdk.CommandContext, cmd imageCommand, raw string) error
 	if parsed.searchUser != "" {
 		return h.replyUsers(c, parsed.searchUser)
 	}
-	_, receipt, err := h.gallery.Send(c, parsed.query)
+	result, err := h.gallery.SendWithOptions(c, parsed.query, gallery.SendOptions{})
 	if err != nil {
+		if c.Err() != nil {
+			slog.Warn("Image command context ended before completion",
+				"command", cmd.name, "session", c.Session(), "mode", string(parsed.query.Mode),
+				"ctx_err", c.Err(), "error", err, "elapsed_ms", time.Since(start).Milliseconds())
+			return c.Err()
+		}
+		slog.Warn("Image request was not completed",
+			"command", cmd.name, "session", c.Session(), "mode", string(parsed.query.Mode),
+			"error", err, "elapsed_ms", time.Since(start).Milliseconds())
+		return c.Reply(err.Error())
+	}
+	if len(result.Sent) == 0 && len(result.Uncertain) > 0 {
+		slog.Warn("Image command finished with unconfirmed delivery",
+			"command", cmd.name, "session", c.Session(), "mode", string(parsed.query.Mode),
+			"uncertain", len(result.Uncertain), "elapsed_ms", time.Since(start).Milliseconds())
 		if c.Err() != nil {
 			return c.Err()
 		}
-		slog.Warn("Image request was not completed", "command", cmd.name, "error", err)
-		return c.Reply(err.Error())
+		return c.Reply("图片发送状态未确认，为避免重复未自动重发。")
 	}
-	if receipt.Amount > 0 {
-		return c.Reply(fmt.Sprintf("已消费 %d %s，余额 %d。", receipt.Amount, receipt.Currency, receipt.Balance))
-	}
+	slog.Info("Image command completed",
+		"command", cmd.name, "session", c.Session(), "mode", string(parsed.query.Mode),
+		"sent", len(result.Sent), "uncertain", len(result.Uncertain),
+		"partial", result.Partial, "elapsed_ms", time.Since(start).Milliseconds())
 	return nil
 }
 
@@ -64,9 +81,10 @@ func (h *handler) replyUsers(c *sdk.CommandContext, word string) error {
 	users, _, err := h.gallery.SearchUsers(c, word, "", 5)
 	if err != nil {
 		if c.Err() != nil {
+			slog.Warn("User search context ended before completion", "command", "pa", "session", c.Session(), "ctx_err", c.Err(), "error", err)
 			return c.Err()
 		}
-		slog.Warn("User search was not completed", "command", "pa", "error", err)
+		slog.Warn("User search was not completed", "command", "pa", "session", c.Session(), "error", err)
 		return c.Reply(err.Error())
 	}
 	if len(users) == 0 {

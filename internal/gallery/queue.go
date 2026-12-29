@@ -5,7 +5,7 @@ import (
 	"sync"
 )
 
-// queue 让同一用户的请求依次执行，避免同时进行的请求花掉同一笔余额。零值可用。
+// queue 让同一用户的请求依次执行，避免并发请求重复占用或冲突。零值可用。
 type queue struct {
 	mu   sync.Mutex
 	busy map[string]chan struct{} // 用户当前请求结束时关闭的通道。
@@ -14,6 +14,9 @@ type queue struct {
 // enter 等待用户之前的请求结束，完成后须调用 leave。ctx 结束时返回错误。
 func (q *queue) enter(ctx context.Context, user string) (leave func(), err error) {
 	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		q.mu.Lock()
 		done, waiting := q.busy[user]
 		if !waiting {

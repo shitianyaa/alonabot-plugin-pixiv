@@ -6,7 +6,7 @@
 
 1. 从最新的 `main` 新建分支，例如 `feat/主题`、`fix/主题` 或 `docs/主题`，一个 PR 只解决一件事。
 2. 按[架构](docs/architecture.md)放置代码。新功能新建自己的包，不要写进已有功能的文件。
-3. 用户能感知的变化写进 `CHANGELOG.md` 顶部的 `## Unreleased`，指令和配置变化同步更新说明文档。
+3. 用户能感知的变化写进 `CHANGELOG.md` 对应版本，指令和配置变化同步更新说明文档。
 4. 运行 `sh scripts/check.sh`，通过后提交。
 
 新增第三方依赖前，先在 PR 或 Issue 中说明为什么标准库和 SDK 不够用。

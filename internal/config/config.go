@@ -16,15 +16,11 @@ import (
 
 var errInvalid = errors.New("配置无效，请管理员检查画境拾珍配置。")
 
-// maxPrice 让单价乘以张数远离整数溢出。
-const maxPrice = 1_000_000_000
-
 // Global 是所有会话共用的设置。
 type Global struct {
 	defaults service.Options // 只读，会话设置在副本上叠加。
 	Cooldown time.Duration
 	ShowInfo bool
-	Price    int64 // 每张确认送达图片的价格，0 为免费。
 }
 
 // Connection 是访问上游的设置，修改后需要重载插件。
@@ -67,10 +63,6 @@ func ReadGlobal(v config.Config) (Global, error) {
 	if err := addIDs(policy.Blocked, v.Strings("global_blacklisted_illust_ids")); err != nil {
 		return Global{}, err
 	}
-	price := v.Int("image_price")
-	if price < 0 || price > maxPrice {
-		return Global{}, errInvalid
-	}
 	return Global{
 		defaults: service.Options{
 			Policy:    policy,
@@ -80,7 +72,6 @@ func ReadGlobal(v config.Config) (Global, error) {
 		},
 		Cooldown: time.Duration(delay) * time.Second,
 		ShowInfo: v.Bool("show_artwork_info"),
-		Price:    price,
 	}, nil
 }
 

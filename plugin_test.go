@@ -16,6 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/tool"
 
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/config"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/delivery"
@@ -23,6 +24,7 @@ import (
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/model"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/provider"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/provider/lolicon"
+	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/provider/pixiv"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/service"
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/testutil"
 )
@@ -58,7 +60,7 @@ func TestCommands(t *testing.T) {
 			t.Fatal("media mismatch")
 		}
 	}
-	for _, cmd := range []string{"/pa 12345 2", "/ps 12345 3", "/p a b c d"} {
+	for _, cmd := range []string{"/pa 12345 2", "/pd 12345 p2", "/p a b c d"} {
 		r := h.Text(plugintest.Private("alice"), user, cmd)
 		if len(r.Sends) != 1 || !strings.Contains(r.Sends[0].Text(), "Token") {
 			t.Errorf("%s: %+v", cmd, r)
@@ -105,8 +107,25 @@ func TestNoRetryOnUncertainSend(t *testing.T) {
 			return c.SendResult, errcode.Unavailable.New("unconfirmed")
 		}}).Start()
 		r := h.Text(plugintest.Group("room"), plugintest.User{ID: "u"}, "/p 3")
-		if len(r.Sends) != 1 {
-			t.Fatalf("unexpected sends %d", len(r.Sends))
+		imageSends := 0
+		for _, sent := range r.Sends {
+			if len(sent.Media) > 0 {
+				imageSends++
+			}
+		}
+		if imageSends != 1 {
+			t.Fatalf("status=%v unexpected image sends=%d total=%d", status, imageSends, len(r.Sends))
+		}
+		if status == message.SendUnknown {
+			if len(r.Sends) != 2 || !strings.Contains(r.Sends[1].Text(), "未确认") {
+				t.Fatalf("expected unconfirmed notice, got %+v", r.Sends)
+			}
+		} else if len(r.Sends) != 1 {
+			t.Fatalf("unexpected sends on partial accept: %d", len(r.Sends))
+		}
+		again := h.Text(plugintest.Group("room"), plugintest.User{ID: "other"}, "/p 1")
+		if len(again.Sends) == 0 || !strings.Contains(again.Sends[0].Text(), "PID 2") {
+			t.Error("unattempted tail was not released")
 		}
 	}
 }
@@ -208,5 +227,68 @@ func TestProxySelection(t *testing.T) {
 		if (got.Proxy != "") != tc.enabled || got.DirectLoliconAPI != tc.enabled {
 			t.Errorf("代理设置未生效：enabled=%v", tc.enabled)
 		}
+	}
+}
+
+func TestToolDelivery(t *testing.T) {
+	s := testutil.Fake(t, 1)
+	s.Sources = append(s.Sources, testutil.Paged(func(q model.Query, _ string) (model.Batch, error) {
+		b := testutil.Works(1)
+		b.Works[0].PID, b.Works[0].Page = q.PID, q.Page
+		return b, nil
+	}))
+	s.Sources = append(s.Sources, &pixiv.Client{Refresh: "synthetic", HTTP: &http.Client{Transport: testutil.Transport(func(r *http.Request) *http.Response {
+		if r.URL.Host == "oauth.secure.pixiv.net" {
+			return testutil.Response(200, `{"access_token":"synthetic","expires_in":3600}`)
+		}
+		if r.URL.Path != "/v1/search/user" || r.URL.Query().Get("word") != "sky" {
+			t.Error("lost original user query")
+		}
+		if r.URL.Query().Get("offset") == "2" {
+			return testutil.Response(200, `{"user_previews":[{"user":{"id":3}}]}`)
+		}
+		return testutil.Response(200, `{"user_previews":[{"user":{"id":1}},{"user":{"id":2}}],"next_url":"https://app-api.pixiv.net/v1/search/user?offset=2"}`)
+	})}})
+	p := withService(s)
+	p.Command("probe").Description("检查工具回执").Handle(func(c *sdk.CommandContext) error {
+		for _, tc := range []struct {
+			tool, input string
+			stop        bool
+			want        string
+		}{
+			{"image", `{"targets":[{"artwork":"9"},{"artwork":"9"},{"artwork":"9","page":2}]}`, true, `"page":2`},
+			{"artworks", `{"mode":"recent"}`, false, `"pid":"9"`},
+			{"image", `{"artwork_id":"2","continue_reply":true}`, false, `"pid":"2"`},
+			{"image", `{"count":2}`, false, `"partial":true`},
+			{"context", `{}`, false, `"max_count":5`},
+		} {
+			result, err := tool.Invoke(c, "alonabot-plugin-pixiv/get_pixiv_"+tc.tool, json.RawMessage(tc.input))
+			if err != nil || result.Terminate != tc.stop || !strings.Contains(string(result.Content), tc.want) {
+				t.Errorf("tool %s termination=%t content=%s err=%v", tc.tool, result.Terminate, result.Content, err)
+			}
+		}
+		args := json.RawMessage(`{"word":"sky","limit":1}`)
+		for _, want := range []string{"1", "2", "3"} {
+			res, err := tool.Invoke(c, "alonabot-plugin-pixiv/get_pixiv_users", args)
+			var page struct {
+				Users []model.User `json:"users"`
+				Next  string       `json:"next_cursor"`
+			}
+			if err != nil || res.Terminate || json.Unmarshal(res.Content, &page) != nil || len(page.Users) != 1 || page.Users[0].ID != want || (page.Next == "") != (want == "3") {
+				t.Errorf("user page %s: %v %s", want, err, res.Content)
+				break
+			}
+			args, _ = json.Marshal(map[string]string{"cursor": page.Next})
+		}
+		return nil
+	})
+	h := plugintest.New(t).Plugin(p).Start()
+	page := h.Text(plugintest.Private("reader"), plugintest.User{ID: "reader"}, "/pd 152606185 p2")
+	if len(page.Sends) != 1 || len(page.Sends[0].Media) != 1 || !strings.Contains(page.Sends[0].Text(), "PID 152606185 · 第 2 页") {
+		t.Error("expected exactly the requested artwork page")
+	}
+	r := h.Text(plugintest.Private("u"), plugintest.User{ID: "u"}, "/probe")
+	if len(r.Sends) != 4 {
+		t.Errorf("expected four images, got %d", len(r.Sends))
 	}
 }

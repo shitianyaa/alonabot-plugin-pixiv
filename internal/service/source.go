@@ -3,7 +3,10 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/shitianyaa/alonabot-plugin-pixiv/internal/model"
@@ -13,9 +16,13 @@ import (
 // sourcesFor 返回能处理查询的图源，首选图源排在最前，其余保持登记顺序。
 func (s *Service) sourcesFor(q model.Query, preferred provider.ID) ([]provider.Provider, error) {
 	var list []provider.Provider
+	maxTerms := 0
 	for _, src := range s.Sources {
 		switch t := src.Traits(); {
 		case !t.Supports(q):
+			if q.Mode == model.Search && slices.Contains(t.Modes, q.Mode) {
+				maxTerms = max(maxTerms, t.MaxTerms)
+			}
 		case t.ID == preferred:
 			list = slices.Insert(list, 0, src)
 		default:
@@ -25,8 +32,8 @@ func (s *Service) sourcesFor(q model.Query, preferred provider.ID) ([]provider.P
 	if len(list) > 0 {
 		return list, nil
 	}
-	if q.Mode == model.Search && !q.HasSearchOptions() {
-		return nil, errors.New("Lolicon 最多支持三个关键词。更多条件需要配置 Pixiv Token。")
+	if maxTerms > 0 && len(strings.Fields(q.Tag)) > maxTerms && !q.HasSearchOptions() {
+		return nil, fmt.Errorf("当前图源最多支持 %d 个关键词。%w", maxTerms, provider.ErrAuthRequired)
 	}
 	return nil, provider.ErrAuthRequired
 }
@@ -50,29 +57,25 @@ func (s *Service) selectSource(ctx context.Context, q model.Query, cfg Options) 
 		return nil, model.Batch{}, err
 	}
 	last := errNoMatch
-	authRequiredOnly := false
+
 	for _, src := range list {
 		if ctx.Err() != nil {
-			break
+			return nil, model.Batch{}, errors.New("取图超时，请稍后再试。")
 		}
+		sourceID := string(src.Traits().ID)
 		b, err := fetch(ctx, src, q, "", cfg.Timeout)
 		if err != nil {
-			if errors.Is(err, provider.ErrAuthRequired) {
-				if last == errNoMatch {
-					authRequiredOnly = true
-				}
-			} else {
-				authRequiredOnly = false
+			slog.Warn("Image source fetch failed", "source", sourceID, "mode", string(q.Mode), "error", err)
+			if last == errNoMatch || !errors.Is(err, provider.ErrAuthRequired) {
+				last = err
 			}
-			last = err
 			continue
 		}
 		if len(b.Works) > 0 || b.Next != "" {
+			slog.Debug("Selected image source", "source", sourceID, "mode", string(q.Mode), "candidates", len(b.Works), "has_next", b.Next != "")
 			return src, b, nil
 		}
-	}
-	if authRequiredOnly {
-		return nil, model.Batch{}, provider.ErrAuthRequired
+		slog.Info("Image source returned no candidates", "source", sourceID, "mode", string(q.Mode))
 	}
 	return nil, model.Batch{}, last
 }

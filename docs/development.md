@@ -21,8 +21,6 @@ sh scripts/setup.sh
 | `sh scripts/package.sh` | 打包当前平台的安装包 |
 | `sh scripts/alonabot.sh test .` | 离线加载插件，列出登记的指令和服务 |
 
-调试收费时可以同时运行钱包：`sh scripts/dev.sh ../alonabot-plugin-wallet`。
-
 ## 测试
 
 测试、代理测试和 OneBot WebSocket 模拟都使用本地数据，不访问真实图源。`internal/testutil` 提供模拟图源：`Random` 每次随机返回一批，`Paged` 使用游标分页。
@@ -34,7 +32,7 @@ Lolicon 对连续请求有频率限制，手动调试时短时间内多次取图
 ## 发布
 
 1. 更新 `plugin.yaml` 的 `version`。
-2. 把 `CHANGELOG.md` 顶部的 `## Unreleased` 改为 `## v版本号`。
+2. 确认 `CHANGELOG.md` 的版本标题与清单一致。
 3. 合并到 `main` 后，推送同名标签，例如 `v0.2.0`。
 
 发布工作流会重新运行检查，核对标签与版本，打包 Windows amd64、Linux 和 macOS 的 amd64 与 arm64 版本并创建 GitHub Release。AlonaBot 从 GitHub 安装插件时使用最新的正式 Release。

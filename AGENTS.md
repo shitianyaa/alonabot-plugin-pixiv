@@ -1,6 +1,6 @@
 # 画境拾珍插件开发入口
 
-AlonaBot 取图插件，支持多个图源、聊天指令、Agent 工具、钱包收费和供其他插件使用的素材接口。使用者说明见 [README](README.md) 和[指令与配置](docs/usage.md)。
+AlonaBot 取图插件，支持多个图源、聊天指令、Agent 工具和供其他插件使用的素材接口。使用者说明见 [README](README.md) 和[指令与配置](docs/usage.md)。
 
 ## 按任务查阅
 
@@ -11,7 +11,7 @@ AlonaBot 取图插件，支持多个图源、聊天指令、Agent 工具、钱�
 | 新增取图指令 | [扩展指南](docs/extending.md#新增取图指令) | `internal/command/parser.go` |
 | 新增取图方式 | [扩展指南](docs/extending.md#新增取图方式) | `internal/model/`、支持它的图源 |
 | 新增过滤规则或配置 | [扩展指南](docs/extending.md#新增过滤规则或会话配置) | `internal/filter/`、`internal/config/` |
-| 修改排队、收费和发送 | [架构](docs/architecture.md#一次取图的过程) | `internal/gallery/`、`billing/`、`delivery/` |
+| 修改排队和发送 | [架构](docs/architecture.md#一次取图的过程) | `internal/gallery/`、`delivery/` |
 | 修改素材接口 | [架构](docs/architecture.md#必须保持的约定) | `artwork/`、`internal/share/` |
 | 准备环境、调试、发布 | [开发与验证](docs/development.md) | `scripts/` |
 | 提交代码 | [参与开发](CONTRIBUTING.md) | |
@@ -21,7 +21,7 @@ AlonaBot 取图插件，支持多个图源、聊天指令、Agent 工具、钱�
 ## 规则
 
 1. 图源之间的差别写在 `provider.Traits` 中。`service` 和 `download` 不判断具体是哪个图源。
-2. 新入口通过 `gallery.Send` 取图，不要自己排队、扣款或发送，避免绕过过滤和收费。
+2. 新入口通过 `gallery.Send` 取图，不要自己排队或发送，避免绕过过滤和去重。
 3. `artwork` 包是其他插件引用的公开接口，已发布的字段和图源 ID 不能修改。
 4. 令牌、代理地址和上游响应不能写入日志或展示给用户。
 5. 图片只从图源声明的主机下载，不跟随重定向。

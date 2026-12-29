@@ -19,11 +19,12 @@ func shuffle(works []model.Work) {
 
 // candidates 从第一批 b 开始依次给出候选，用完后向同一图源取下一批。
 // 调用方得到足够的图片后停止迭代，就不会再发出请求。
-func candidates(ctx context.Context, src provider.Provider, q model.Query, b model.Batch, timeout time.Duration) iter.Seq[model.Work] {
-	return func(yield func(model.Work) bool) {
+func candidates(ctx context.Context, src provider.Provider, q model.Query, b model.Batch, timeout time.Duration, seed model.Work) iter.Seq2[model.Work, error] {
+	return func(yield func(model.Work, error) bool) {
 		paged := src.Traits().Paged
 		batches := 1
 		cursors := map[string]bool{}
+		var failure error
 		next := func(cursor string) (model.Batch, bool) {
 			if batches >= maxBatches || ctx.Err() != nil || q.Mode == model.Artwork {
 				return model.Batch{}, false
@@ -37,6 +38,7 @@ func candidates(ctx context.Context, src provider.Provider, q model.Query, b mod
 			}
 			batches++
 			more, err := fetch(ctx, src, q, cursor, timeout)
+			failure = err
 			return more, err == nil
 		}
 
@@ -50,13 +52,16 @@ func candidates(ctx context.Context, src provider.Provider, q model.Query, b mod
 
 		// 2. 逐个给出候选，用完再取下一批。
 		for {
-			for _, work := range b.Works {
-				if ctx.Err() != nil || !yield(work) {
+			for _, work := range orderAuthor(b.Works, seed) {
+				if ctx.Err() != nil || !yield(work, nil) {
 					return
 				}
 			}
 			more, ok := next(b.Next)
 			if !ok {
+				if failure != nil {
+					yield(model.Work{}, failure)
+				}
 				return
 			}
 			b = more

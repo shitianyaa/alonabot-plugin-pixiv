@@ -2,6 +2,7 @@ package pixiv
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -29,30 +30,32 @@ var webRankingModes = map[string]string{
 }
 
 // rankingThumbRe 从 ranking.php 返回的缩略图地址提取 img-master 相对路径。
-var rankingThumbRe = regexp.MustCompile(`^https://i\.pximg\.net/c/[^/]+/img-master/(img/.+_master1200\.jpg)$`)
+var rankingThumbRe = regexp.MustCompile(`^https://i\.pximg\.net/c/[^/]+/img-master/(img/(?:[0-9]+/)+[1-9][0-9]*_p0_master1200\.jpg)$`)
 
 // getWeb 发送不带认证信息的公开 Web 请求。
-func (c *Client) getWeb(ctx context.Context, endpoint string, dst any) (int, error) {
+func (c *Client) getWeb(ctx context.Context, endpoint string, dst any) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err != nil {
-		return 0, provider.ErrAPI
+		return provider.ErrAPI
 	}
 	req.Header.Set("User-Agent", webAgent)
 	req.Header.Set("Referer", webBase)
 	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return 0, provider.ErrAPI
+		slog.Warn("Pixiv public web request failed", "path", req.URL.Path, "reason", network.SafeError(err))
+		return provider.ErrAPI
 	}
 	if resp.StatusCode == http.StatusNotFound {
 		resp.Body.Close()
-		return resp.StatusCode, provider.ErrPage
+		slog.Info("Pixiv public web resource not found", "path", req.URL.Path)
+		return provider.ErrPage
 	}
-	status := resp.StatusCode
+
 	if network.JSON(resp, dst) != nil {
-		return status, provider.ErrAPI
+		return provider.ErrAPI
 	}
-	return status, nil
+	return nil
 }
 
 type webIllustResponse struct {
@@ -63,7 +66,8 @@ type webIllustResponse struct {
 		IllustType int    `json:"illustType"` // 0 插画，1 漫画，2 动图。
 		UserID     string `json:"userId"`
 		UserName   string `json:"userName"`
-		XRestrict  int    `json:"xRestrict"`
+		XRestrict  *int   `json:"xRestrict"`
+		IsMasked   bool   `json:"is_masked"`
 		AIType     int    `json:"aiType"`
 		PageCount  int    `json:"pageCount"`
 		Width      int    `json:"width"`
@@ -85,19 +89,32 @@ type webIllustResponse struct {
 	} `json:"body"`
 }
 
-func (c *Client) fetchWebArtwork(ctx context.Context, q model.Query) (model.Batch, error) {
-	var b model.Batch
+func (c *Client) webDetail(ctx context.Context, pid string) (webIllustResponse, error) {
 	var data webIllustResponse
-	if _, err := c.getWeb(ctx, webBase+"ajax/illust/"+url.PathEscape(q.PID), &data); err != nil {
-		return b, err
-	}
-	if data.Error || data.Body.IllustID != q.PID {
-		return b, provider.ErrPage
+	if err := c.getWeb(ctx, webBase+"ajax/illust/"+url.PathEscape(pid), &data); err != nil {
+		return data, err
 	}
 	body := data.Body
-	if body.XRestrict != 0 {
-		return b, provider.ErrAuthRequired
+	switch {
+	case data.Error:
+		return data, provider.ErrPage
+	case body.IllustID != pid || body.XRestrict == nil:
+		return data, provider.ErrAPI
+	case *body.XRestrict == 1:
+		return data, provider.ErrAuthRequired
+	case *body.XRestrict != 0 || body.IsMasked:
+		return data, provider.ErrPage
 	}
+	return data, nil
+}
+
+func (c *Client) fetchWebArtwork(ctx context.Context, q model.Query) (model.Batch, error) {
+	var b model.Batch
+	data, err := c.webDetail(ctx, q.PID)
+	if err != nil {
+		return b, err
+	}
+	body := data.Body
 	page := q.Page
 	if page < 1 {
 		page = 1
@@ -120,7 +137,7 @@ func (c *Client) fetchWebArtwork(ctx context.Context, q model.Query) (model.Batc
 				Height int `json:"height"`
 			} `json:"body"`
 		}
-		if _, err := c.getWeb(ctx, webBase+"ajax/illust/"+url.PathEscape(q.PID)+"/pages", &pagesData); err != nil {
+		if err := c.getWeb(ctx, webBase+"ajax/illust/"+url.PathEscape(q.PID)+"/pages", &pagesData); err != nil {
 			return b, err
 		}
 		if pagesData.Error || page > len(pagesData.Body) {
@@ -128,9 +145,7 @@ func (c *Client) fetchWebArtwork(ctx context.Context, q model.Query) (model.Batc
 		}
 		p := pagesData.Body[page-1]
 		orig, large, medium = p.URLs.Original, p.URLs.Regular, p.URLs.Small
-		if p.Width > 0 && p.Height > 0 {
-			width, height = p.Width, p.Height
-		}
+		width, height = p.Width, p.Height
 	}
 	w := model.Work{
 		PID:      body.IllustID,
@@ -157,17 +172,7 @@ func (c *Client) fetchWebArtwork(ctx context.Context, q model.Query) (model.Batc
 	if l, bm, v := intPtr(body.LikeCount), intPtr(body.Bookmark), intPtr(body.ViewCount); l != nil || bm != nil || v != nil {
 		w.Stats = &model.Stats{Likes: l, Bookmarks: bm, Views: v}
 	}
-	switch q.Quality {
-	case "original":
-		w.URL = orig
-		if large != "" && large != orig {
-			w.FallbackURL = large
-		}
-	case "large":
-		w.URL = large
-	case "medium":
-		w.URL = medium
-	}
+	setQuality(&w, links{Original: orig, Large: large, Medium: medium}, q.Quality)
 	if w.URL == "" {
 		return b, provider.ErrPage
 	}
@@ -187,13 +192,11 @@ func (c *Client) fetchWebRanking(ctx context.Context, q model.Query, cursor stri
 		if err != nil {
 			return b, provider.ErrAPI
 		}
-		if raw := values.Get("p"); raw != "" {
-			n, err := strconv.Atoi(raw)
-			if err != nil || n < 1 {
-				return b, provider.ErrAPI
-			}
-			page = n
+		n, err := strconv.ParseUint(values.Get("p"), 10, 31)
+		if err != nil || n == 0 || len(values) != 1 || len(values["p"]) != 1 {
+			return b, provider.ErrAPI
 		}
+		page = int(n)
 	}
 	params := url.Values{
 		"format":  {"json"},
@@ -217,21 +220,25 @@ func (c *Client) fetchWebRanking(ctx context.Context, q model.Query, cursor stri
 			ViewCount     *int     `json:"view_count"`
 			IllustType    string   `json:"illust_type"`
 			IllustPageCnt string   `json:"illust_page_count"`
-			IsMasked      bool     `json:"is_masked"`
+			IsMasked      *bool    `json:"is_masked"`
+			Rating        *int     `json:"x_restrict"`
+			AI            int      `json:"illust_ai_type"`
 			IllustContent struct {
-				Sexual int `json:"sexual"`
+				Sexual *int `json:"sexual"`
 			} `json:"illust_content_type"`
 		} `json:"contents"`
 		Next any `json:"next"`
 	}
-	if _, err := c.getWeb(ctx, webBase+"ranking.php?"+params.Encode(), &data); err != nil {
+	if err := c.getWeb(ctx, webBase+"ranking.php?"+params.Encode(), &data); err != nil {
 		return b, err
 	}
 	if data.Contents == nil {
 		return b, provider.ErrAPI
 	}
 	for _, item := range data.Contents {
-		if item.IsMasked {
+		if item.IllustID <= 0 || item.IsMasked == nil || *item.IsMasked ||
+			item.Rating != nil && *item.Rating != 0 || item.IllustContent.Sexual != nil && *item.IllustContent.Sexual != 0 ||
+			item.Rating == nil && item.IllustContent.Sexual == nil {
 			continue
 		}
 		masterURL := rankingMasterURL(item.URL, q.Quality)
@@ -251,6 +258,7 @@ func (c *Client) fetchWebRanking(ctx context.Context, q model.Query, cursor stri
 			Height:   item.Height,
 			Tags:     item.Tags,
 			Rating:   0,
+			AI:       item.AI == aiGenerated,
 			Manga:    item.IllustType == "1",
 			Ugoira:   item.IllustType == "2",
 		}
@@ -280,11 +288,11 @@ func rankingMasterURL(thumb, quality string) string {
 func parseRankingNext(v any) (int, bool) {
 	switch x := v.(type) {
 	case float64:
-		if x >= 1 {
+		if x >= 1 && x == float64(int(x)) && x <= 1<<31-1 {
 			return int(x), true
 		}
 	case string:
-		if n, err := strconv.Atoi(x); err == nil && n >= 1 {
+		if n, err := strconv.Atoi(x); err == nil && n >= 1 && n <= 1<<31-1 {
 			return n, true
 		}
 	}
@@ -292,12 +300,9 @@ func parseRankingNext(v any) (int, bool) {
 }
 
 func (c *Client) fetchWebStats(ctx context.Context, pid string) (model.Stats, error) {
-	var data webIllustResponse
-	if _, err := c.getWeb(ctx, webBase+"ajax/illust/"+url.PathEscape(pid), &data); err != nil {
+	data, err := c.webDetail(ctx, pid)
+	if err != nil {
 		return model.Stats{}, err
-	}
-	if data.Error || data.Body.IllustID != pid {
-		return model.Stats{}, provider.ErrAPI
 	}
 	return model.Stats{
 		Likes:     intPtr(data.Body.LikeCount),

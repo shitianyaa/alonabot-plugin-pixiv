@@ -1,6 +1,6 @@
-// Package artwork 声明画境拾珍对其他插件开放的免费素材接口。
+// Package artwork 声明画境拾珍对其他插件开放的素材接口。
 //
-// 作品按调用方所在会话的内容规则过滤，不会向用户收费。
+// 作品按调用方所在会话的内容规则过滤。
 //
 //	got, err := artwork.Get.Call(ctx, artwork.Request{Tags: "風景"})
 //	if err != nil {
