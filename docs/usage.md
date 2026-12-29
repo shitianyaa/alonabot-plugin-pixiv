@@ -12,9 +12,9 @@
 
 `/pd` 也接受 `/pd https://www.pixiv.net/artworks/152606185 2` 这样的分享链接，自动忽略查询参数和片段。`/p` 把榜单名当作普通关键词。要查榜单或关联推荐，可使用 Agent 的 `ranking` 或 `related` 模式。
 
-未配置 `pixiv_refresh_token` 时，随机与搜图走 Lolicon，最多 3 个并列关键词。指定作品和 Agent 的全年龄榜单走 Pixiv 公开 Web 接口。匿名榜单只提供处理过的图片，选择原图时发送大图。
+未配置 `pixiv_refresh_token` 时，随机与搜图走 Lolicon，最多 3 个并列关键词；Pixiv 图源处于不可用状态。
 
-Pixiv 搜图、推荐、画师、关联推荐和 Pixiv R18 作品需要 Token。`allow_r18` 同时控制两个图源，开启后 Lolicon 可混合 R18 作品。
+Pixiv 搜图、指定作品（`/pd`）、画师（`/pa`）、推荐、榜单、关联推荐与热度补查均需要配置 Token。`allow_r18` 同时控制两个图源，开启后 Lolicon 可混合 R18 作品，Pixiv 还需 Token。
 
 收到候选后只在同源补取。分页搜索会打乱候选，Pixiv 关键词搜索有约三分之一的机会优先使用下一页。一次请求最多处理三批、尝试下载 20 次。单批内和补取时按 PID 去重，同作品其他页按页区分。
 
@@ -41,7 +41,7 @@ Pixiv 搜图、推荐、画师、关联推荐和 Pixiv R18 作品需要 Token。
 | 字段 | 默认值 | 用途 |
 | --- | --- | --- |
 | `preferred_image_source` | Lolicon | 也可选 Pixiv |
-| `pixiv_refresh_token` | 未设置 | Pixiv 刷新令牌。留空时仍可用 Lolicon 及 Pixiv 公开作品/榜单 |
+| `pixiv_refresh_token` | 未设置 | Pixiv 刷新令牌。配置后启用 Pixiv 图源；未配置时仅可用 Lolicon |
 | `network_proxy` | 关闭（`false`） | 布尔开关。关闭时完全直连，忽略已保存的代理地址和系统环境变量 |
 | `network_proxy_url` | 开启时必填 | HTTP、SOCKS5 或 SOCKS5H 代理，须含主机与端口；开启但留空时启动报错 |
 | `network_proxy_mode` | 全部走代理 | 可选「Lolicon API 不走代理」，仅元数据直连 |
@@ -59,7 +59,7 @@ Pixiv 搜图、推荐、画师、关联推荐和 Pixiv R18 作品需要 Token。
 榜单支持日榜、周榜、月榜、新人榜、原创榜、男性向榜和女性向榜，可用 `date` 指定日期（`YYYY-MM-DD`）。
 
 - `get_pixiv_image`（写）：直接发图，支持 `auto` / `search` / `recommended` / `ranking` / `author`（含 `seed_artwork` 同作品其他页优先）/ `related` / `artwork`（含 `targets` 多目标），画幅与像素筛选，`send_mode`（`single` / `forward` / `auto`），默认逐张直发。只有请求张数全部确认且没有部分失败才调用 `Terminate()` 请求结束本轮。需要继续文字回复时设置 `continue_reply=true`。同批还有未请求结束的工具或待补输入时，Agent 仍会继续。`sent` 仅列已确认的图片，`uncertain` 表示状态未知，不自动重发。
-- `get_pixiv_artworks`（读）：只读查询公开作品候选、单件详情（`artwork_id`，不接受 `targets`）和本会话最近一次发图（`mode=recent`），支持 `include_stats` 匿名补查点赞/收藏/浏览和有界 `cursor` 翻页。
+- `get_pixiv_artworks`（读）：只读查询公开作品候选、单件详情（`artwork_id`，不接受 `targets`）和本会话最近一次发图（`mode=recent`），支持 `include_stats` 补查收藏/浏览（需配置 Pixiv Token）和有界 `cursor` 翻页。
 - `get_pixiv_users`（读）：按名称或 ID 查公开画师身份。作品和画师搜索续页时只传 `cursor`，沿用原查询和数量。游标绑定会话、用户和工具，十分钟内可用一次，最多保留 128 个。
 - `get_pixiv_context`（读）：查当前会话生效上限、画质、安全开关与可用图源/模式。
 

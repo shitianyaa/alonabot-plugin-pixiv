@@ -13,7 +13,7 @@ AlonaBot 取图插件，支持 Lolicon 和 Pixiv。用聊天指令搜图、取�
 
 在 AlonaBot 插件管理里安装对应系统的插件包，向 Bot 发一句 `/p 初音ミク 3` 试试。
 
-默认可用 Lolicon 随机取图和搜图，用 `/pd` 查看全年龄 Pixiv 作品。需要 AlonaBot 0.7.0 或更高版本。
+默认可用 Lolicon 随机取图和搜图；配置 Pixiv 刷新令牌后解锁指定作品、画师、榜单与关联推荐。需要 AlonaBot 0.7.0 或更高版本。
 
 ## 常用指令
 
@@ -35,7 +35,7 @@ AlonaBot 取图插件，支持 Lolicon 和 Pixiv。用聊天指令搜图、取�
 
 ## 怎么用 Pixiv？
 
-不填 Token 时，指定作品和全年龄榜单会自动走 Pixiv 公开 Web 接口。`allow_r18` 默认关闭，同时控制两个图源。开启后 Lolicon 可以混合 R18 作品，Pixiv 还需 Token。想使用 Pixiv 搜图、推荐、画师、关联推荐和超过 3 个关键词的搜索，可以用 [pixiv-token-extension](https://github.com/shitianyaa/pixiv-token-extension) 获取 `refresh_token`，填到插件配置的 `pixiv_refresh_token` 里，保存并重载。别把 Token 发到群里。
+`allow_r18` 默认关闭，同时控制两个图源。未配置 Token 时仅可用 Lolicon 随机取图和搜图（最多 3 个关键词）。想使用 Pixiv 搜图、指定作品（`/pd`）、画师（`/pa`）、榜单、推荐、关联推荐或超过 3 个关键词的搜索，可以用 [pixiv-token-extension](https://github.com/shitianyaa/pixiv-token-extension) 获取 `refresh_token`，填到插件配置的 `pixiv_refresh_token` 里，保存并重载。别把 Token 发到群里。
 
 搜得到图却下载失败？试试打开插件设置里的「启用出站代理」或配置 Lolicon 图片反代。
 

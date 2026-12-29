@@ -1,5 +1,5 @@
-// Package pixiv 使用 Pixiv 移动端接口与公开 Web 接口访问作品、榜单、画师和关联推荐。
-// 未配置刷新令牌时自动降级为公开 Web 接口，仅支持全年龄指定作品与榜单。
+// Package pixiv 使用 Pixiv 移动端接口访问作品、榜单、画师和关联推荐。
+// 未配置刷新令牌时 Pixiv 图源不可用。
 package pixiv
 
 import (
@@ -27,7 +27,7 @@ const (
 // Client 访问 Pixiv，可以并发使用。访问令牌在首次请求时取得，过期后自动更新。
 type Client struct {
 	HTTP    *http.Client
-	Refresh string // 刷新令牌，为空时降级为公开 Web 接口（仅全年龄指定作品和榜单）。
+	Refresh string // 刷新令牌，为空时 Pixiv 图源不可用。
 
 	mu         sync.Mutex // 保护下面的字段，并避免同时更新令牌。
 	refreshing chan struct{}
@@ -35,7 +35,7 @@ type Client struct {
 	expiry     time.Time
 }
 
-// Traits 声明 Pixiv 的能力。有刷新令牌时开放全部模式，无令牌时仅开放可匿名访问的指定作品和榜单。
+// Traits 声明 Pixiv 的能力。未配置刷新令牌时 Modes 为空，表示图源不可用。
 func (c *Client) Traits() provider.Traits {
 	t := provider.Traits{
 		ID:            "pixiv",
@@ -46,8 +46,6 @@ func (c *Client) Traits() provider.Traits {
 	}
 	if c.Refresh != "" {
 		t.Modes = []model.Mode{model.Search, model.Recommended, model.Artwork, model.Ranking, model.Author, model.Related}
-	} else {
-		t.Modes = []model.Mode{model.Artwork, model.Ranking}
 	}
 	return t
 }
@@ -171,20 +169,13 @@ func applyCursor(params url.Values, cursor, path string) error {
 	return nil
 }
 
-// Fetch 按 q.Mode 请求作品。无刷新令牌时仅对指定作品与榜单降级为公开 Web 接口。
+// Fetch 按 q.Mode 请求作品。需要配置刷新令牌。
 func (c *Client) Fetch(ctx context.Context, q model.Query, cursor string) (model.Batch, error) {
 	if q.Mode == model.Artwork && cursor != "" {
 		return model.Batch{}, provider.ErrAPI
 	}
 	if c.Refresh == "" {
-		switch q.Mode {
-		case model.Artwork:
-			return c.fetchWebArtwork(ctx, q)
-		case model.Ranking:
-			return c.fetchWebRanking(ctx, q, cursor)
-		default:
-			return model.Batch{}, provider.ErrAuthRequired
-		}
+		return model.Batch{}, provider.ErrAuthRequired
 	}
 
 	var b model.Batch
@@ -347,7 +338,23 @@ func (c *Client) GetUser(ctx context.Context, userID string) (model.User, error)
 	}, nil
 }
 
-// FetchStats 通过公开 Web 接口补查作品互动统计，无需刷新令牌。
+// FetchStats 通过移动端作品详情接口补查作品互动统计。需要配置刷新令牌。
 func (c *Client) FetchStats(ctx context.Context, pid string) (model.Stats, error) {
-	return c.fetchWebStats(ctx, pid)
+	if c.Refresh == "" {
+		return model.Stats{}, provider.ErrAuthRequired
+	}
+	params := url.Values{"filter": {"for_ios"}, "illust_id": {pid}}
+	var data struct {
+		Illust work
+	}
+	if err := c.get(ctx, base+"illust/detail?"+params.Encode(), &data); err != nil {
+		return model.Stats{}, err
+	}
+	if strconv.FormatInt(data.Illust.ID, 10) != pid || (data.Illust.Visible != nil && !*data.Illust.Visible) || data.Illust.Restrict != 0 {
+		return model.Stats{}, provider.ErrPage
+	}
+	return model.Stats{
+		Bookmarks: intPtr(data.Illust.TotalBookmark),
+		Views:     intPtr(data.Illust.TotalView),
+	}, nil
 }

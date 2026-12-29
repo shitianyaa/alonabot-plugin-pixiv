@@ -11,7 +11,7 @@
 | `artwork/` | 素材接口的公开声明，供其他插件引用 |
 | `internal/gallery/` | 统一编排：排队、找图、发送、最近发送摘要与只读查询游标 |
 | `internal/service/` | 选择图源、翻页、过滤、去重、只读浏览、画师/热度转发并收集图片，不依赖 AlonaBot SDK |
-| `internal/provider/` | 图源接口和特点，`lolicon/`、`pixiv/`（含无 Token Web 匿名降级）各自处理上游协议 |
+| `internal/provider/` | 图源接口和特点，`lolicon/`、`pixiv/` 各自处理上游协议 |
 | `internal/model/` | 查询、作品和取图方式 |
 | `internal/filter/` | 分级、屏蔽词等内容规则 |
 | `internal/download/` | 图片反代、主机检查、格式校验和临时文件 |
